@@ -205,13 +205,5 @@ namespace RocketWorld
             }
             return found != PadInput.None;
         }
-
-        /// <summary>Human-readable list of pad inputs currently active, for the live readout in the controls panel.</summary>
-        public static string ActivePadInputs()
-        {
-            var sb = new System.Text.StringBuilder();
-            foreach (var p in AllPad) if (p != PadInput.None && PadValue(p) >= 0.3f) { if (sb.Length > 0) sb.Append(", "); sb.Append(InputBindings.PadLabel(p)); }
-            return sb.ToString();
-        }
     }
 }

@@ -3,7 +3,6 @@
   "rootNamespace": "RocketWorld",
   "references": [
     "RocketWorld.Sim",
-    "CesiumForUnity",
     "Unity.Mathematics",
     "Unity.InputSystem",
     "Unity.RenderPipelines.Core.Runtime",

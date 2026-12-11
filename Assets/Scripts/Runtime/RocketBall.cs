@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using CesiumForUnity;
 using RocketWorld.Sim;
 using Unity.Collections;
 using UnityEngine;
@@ -15,21 +14,18 @@ namespace RocketWorld
     ///    touches it, exactly where RocketSim's contact callback adds it before Bullet solves.
     /// RocketSim never updates the ball's orientation; PhysX integrates it from the angular velocity, so the ball spins and rolls on all three
     /// axes (pitch / yaw / roll) with the same spin-up as RocketSim (alpha = 2.5 mu g / r) and the same 6 rad/s cap.
-    /// The ball does not exist until the player presses the Ball button (default B); pressing it again brings it back in front of the car.
+    /// The ball is summoned in front of the car at start; pressing the Ball button (default B) brings it back in front of the car.
     /// </summary>
     [DefaultExecutionOrder(-40)]
     public class RocketBall : MonoBehaviour
     {
-        public GameRoot root;
-        /// <summary>Multiplayer client: the ball is a visual only, its pose comes from host snapshots.</summary>
-        public bool puppet;
-        /// <summary>Fired (host / solo) when a car really hits the ball. The multiplayer layer turns it into score.</summary>
-        public static event System.Action<RocketCar> BallHit;
+        /// <summary>The car the ball is summoned in front of (and that keeps it from getting lost).</summary>
+        public RocketCar car;
 
         public const float VisualRadius = RLBall.RadiusUu * RL.UuToBt;                  // 1.825 m
         public const float ColliderRadius = RLBall.CollisionRadiusUu * RL.UuToBt;       // 1.863 m (rest height 93.15 uu)
         const float SummonDistance = 8f;                                                // m in front of the car
-        const float LostDistance = 450f;                                                // m from the car (tile colliders only exist near it)
+        const float LostDistance = 1000f;                                               // m from the car: the ball is brought back
         const float Tick = 1f / 120f;
 
         public bool Exists => _go != null && _go.activeSelf;
@@ -57,16 +53,13 @@ namespace RocketWorld
         // ------------------------------------------------------------------------------------------------ public API
 
         /// <summary>Put the ball (back) in front of the car, at rest on the ground.</summary>
-        public void Summon() { Summon(root != null ? root.carCtl : null); }
-
-        public void Summon(RocketCar car)
+        public void Summon()
         {
-            if (puppet) return;
-            if (car == null || car.CurrentPhase != RocketCar.Phase.Running) return;      // also another player's car (host side)
-            if (!EnsureBuilt(car)) return;
+            if (car == null || car.CurrentPhase != RocketCar.Phase.Running) return;
+            if (!EnsureBuilt()) return;
 
             var t = car.transform;
-            var vis = car == root.carCtl ? root.carVisual : car.visual;
+            var vis = car.visual;
             var fwd = Vector3.ProjectOnPlane(vis != null ? vis.forward : t.forward, Vector3.up);
             if (fwd.sqrMagnitude < 1e-3f) fwd = Vector3.ProjectOnPlane(t.forward, Vector3.up);
             if (fwd.sqrMagnitude < 1e-3f) fwd = Vector3.forward;
@@ -74,23 +67,19 @@ namespace RocketWorld
 
             var p = t.position + fwd * SummonDistance;
             float y = t.position.y + 1f;
-            foreach (float up in new[] { 1.2f, 6f })        // start inside the "room" first (so the plane's ceiling is not hit), then higher (hills)
-            {
-                var o = new Vector3(p.x, t.position.y + up, p.z);
-                if (Physics.Raycast(o, Vector3.down, out var hit, 60f, PhysicsSetup.WorldMask, QueryTriggerInteraction.Ignore)) { y = hit.point.y + ColliderRadius + 0.05f; break; }
-            }
+            var o = new Vector3(p.x, t.position.y + 6f, p.z);
+            if (Physics.Raycast(o, Vector3.down, out var hit, 60f, PhysicsSetup.WorldMask, QueryTriggerInteraction.Ignore)) y = hit.point.y + ColliderRadius + 0.05f;
             p.y = y;
 
             _go.SetActive(true);
             _rb.isKinematic = false;
             _go.transform.SetPositionAndRotation(p, Quaternion.identity);
             _rb.position = p; _rb.rotation = Quaternion.identity;
-            { if (!_rb.isKinematic) _rb.linearVelocity = Vector3.zero; } { if (!_rb.isKinematic) _rb.angularVelocity = Vector3.zero; }
+            _rb.linearVelocity = Vector3.zero; _rb.angularVelocity = Vector3.zero;
             Physics.SyncTransforms();
             _prevPos = _currPos = p; _prevRot = _currRot = Quaternion.identity;
-            foreach (var c in RocketCar.All) c.ballExtraTick = _tick - 10;
+            car.ballExtraTick = _tick - 10;
             _hitCooldown = 0f;
-            if (root.budget != null) root.budget.focus2 = _go.transform;
             ApplyVisual(1f);
             // one soft puff so it is obvious where it appeared
             if (_sparks != null) _sparks.Spawn(p, 0.35f);
@@ -99,19 +88,16 @@ namespace RocketWorld
         public void Despawn()
         {
             if (_go != null) _go.SetActive(false);
-            if (root != null && root.budget != null) root.budget.focus2 = null;
         }
 
         // ------------------------------------------------------------------------------------------------ build
 
-        bool EnsureBuilt(RocketCar car)
+        bool EnsureBuilt()
         {
             if (_go != null) return true;
-            if (root == null || root.georeference == null || car.HitCollider == null) return false;
+            if (car == null || car.HitCollider == null) return false;
 
             _go = new GameObject("Ball") { layer = PhysicsSetup.BallLayer };
-            _go.transform.SetParent(root.georeference.transform, false);
-            _go.AddComponent<CesiumGlobeAnchor>();                    // keeps it valid across origin shifts (like the car)
 
             float inertia = 0.4f * RLBall.MassBt * VisualRadius * VisualRadius;                    // solid sphere, as Bullet's btSphereShape
             _rb = _go.AddComponent<Rigidbody>();
@@ -141,8 +127,7 @@ namespace RocketWorld
             _sparks = new GameObject("BallSparks").AddComponent<BallSparks>();
             _sparks.transform.SetParent(transform, false);
 
-            if (puppet) { _rb.isKinematic = true; _col.enabled = false; }
-            else if (!_subscribed)
+            if (!_subscribed)
             {
                 Physics.ContactModifyEvent += OnContactModify;
                 Physics.ContactModifyEventCCD += OnContactModify;
@@ -155,30 +140,6 @@ namespace RocketWorld
         {
             if (car == null || car.HitCollider == null) return;
             if (_carCols.Add(car.HitCollider.GetInstanceID())) car.HitCollider.hasModifiableContacts = true;
-        }
-
-        /// <summary>Switch between simulating the ball (solo / host) and showing host snapshots (client). Rebuilds the ball object.</summary>
-        public void SetPuppet(bool p)
-        {
-            if (puppet == p) return;
-            puppet = p;
-            if (_go != null)
-            {
-                if (_subscribed) { Physics.ContactModifyEvent -= OnContactModify; Physics.ContactModifyEventCCD -= OnContactModify; _subscribed = false; }
-                Destroy(_go); _go = null; _rb = null; _col = null; _model = null; _carCols.Clear();
-            }
-            if (root != null && root.budget != null) root.budget.focus2 = null;
-        }
-
-        /// <summary>Client: pose from the host's ball snapshot.</summary>
-        public void NetSet(bool exists, Vector3 pos, Quaternion rot)
-        {
-            if (!puppet || root == null) return;
-            if (!exists) { if (_go != null && _go.activeSelf) _go.SetActive(false); return; }
-            if (_go == null && !EnsureBuilt(root.carCtl)) return;
-            if (!_go.activeSelf) _go.SetActive(true);
-            _go.transform.SetPositionAndRotation(pos, rot);
-            if (_model != null) _model.SetPositionAndRotation(pos, rot);
         }
 
         void OnDestroy()
@@ -243,20 +204,18 @@ namespace RocketWorld
 
         void Update()
         {
-            if (root == null) return;
-            if (root.carInput != null && root.carInput.BallPressed) root.RequestBall();
-            if (puppet || !Exists) return;
-            // Tile colliders only exist around the cars (and the ball): if it is far from every car or fell out of the world, it is lost.
-            float best = float.MaxValue;
-            foreach (var c in RocketCar.All) if (c != null && c.simulated) best = Mathf.Min(best, (_rb.position - c.transform.position).sqrMagnitude);
-            if (best == float.MaxValue) return;
-            if (best > LostDistance * LostDistance || _rb.position.y < -600f + root.carCtl.transform.position.y) { Despawn(); }
+            if (car == null) return;
+            if (car.input != null && car.input.BallPressed) Summon();
+            if (!Exists) return;
+            // Far from the car (or fell out of the world): bring it back in front of the car.
+            var d = _rb.position - car.transform.position;
+            if (d.sqrMagnitude > LostDistance * LostDistance || _rb.position.y < -50f) Summon();
         }
 
         /// <summary>Called by RocketCar every frame after its own visual: interpolated pose between the last two physics ticks.</summary>
         public void ApplyVisual(float alpha)
         {
-            if (puppet || !Exists || _model == null) return;
+            if (!Exists || _model == null) return;
             _model.SetPositionAndRotation(Vector3.LerpUnclamped(_prevPos, _currPos, alpha), Quaternion.Slerp(_prevRot, _currRot, alpha));
         }
 
@@ -265,7 +224,7 @@ namespace RocketWorld
         /// <summary>Once per tick, before the cars: bookkeeping.</summary>
         public void BeginTick()
         {
-            if (!Exists || puppet) return;
+            if (!Exists) return;
             _tick++;
             _hitCooldown = Mathf.Max(0f, _hitCooldown - Tick);
             _velBefore = _rb.linearVelocity;
@@ -275,7 +234,7 @@ namespace RocketWorld
         /// <summary>Before Physics.Simulate, once per car: RocketSim's extra hit impulse, if that car will touch the ball during this tick.</summary>
         public void CarPreTick(RocketCar car)
         {
-            if (!Exists || puppet) return;
+            if (!Exists) return;
             RegisterCar(car);
             if (_tick <= car.ballExtraTick + RLBall.ExtraImpulseMinTickGap - 1) return;       // RocketSim: skip if last + 1 >= tick
 
@@ -310,7 +269,7 @@ namespace RocketWorld
         /// <summary>After Physics.Simulate: remember the pose for interpolation and fire the sparks on a real touch.</summary>
         public void PostTick()
         {
-            if (!Exists || puppet) return;
+            if (!Exists) return;
             _prevPos = _currPos; _prevRot = _currRot;
             _currPos = _rb.position; _currRot = _rb.rotation;
 
@@ -323,21 +282,9 @@ namespace RocketWorld
                     var at = _touchedCar ? _contactPoint : _predictedContact;
                     if (_sparks != null) _sparks.Spawn(at, intensity);
                     _hitCooldown = 0.3f;
-                    var who = _touchedCar ? _touchCar : _hitCar;
-                    if (who != null) BallHit?.Invoke(who);
                 }
             }
             _touchedCar = false; _touchCar = null; _hitCar = null;
-        }
-
-        /// <summary>Cesium moved the origin: the car already re-synced; do the same for the ball (dq = the frame change).</summary>
-        public void OnOriginShift(Quaternion dq)
-        {
-            if (!Exists) return;
-            Physics.SyncTransforms();
-            _rb.position = _go.transform.position; _rb.rotation = _go.transform.rotation;
-            { if (!_rb.isKinematic) _rb.linearVelocity = dq * _rb.linearVelocity; } { if (!_rb.isKinematic) _rb.angularVelocity = dq * _rb.angularVelocity; }
-            _prevPos = _currPos = _rb.position; _prevRot = _currRot = _rb.rotation;
         }
 
         public void ReportCarContact(RocketCar car, Vector3 point) { _touchedCar = true; _touchCar = car; _contactPoint = point; }
