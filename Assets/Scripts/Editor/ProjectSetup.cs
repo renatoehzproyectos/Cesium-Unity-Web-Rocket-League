@@ -26,13 +26,13 @@ namespace RocketWorld.Editor
             Directory.CreateDirectory("Assets/Settings"); Directory.CreateDirectory("Assets/Scenes"); Directory.CreateDirectory("Assets/Resources/Materials");
             EnsureUrp();
             EnsureInputSystem();
-            EnsureMaterial("Assets/Resources/Materials/Ground.mat", "Universal Render Pipeline/Lit", new Color(0.36f, 0.42f, 0.33f));
-            EnsureMaterial("Assets/Resources/Materials/Flame.mat", "Universal Render Pipeline/Unlit", new Color(1f, 0.63f, 0.13f));
             EnsureParticleMaterial("Assets/Resources/Materials/ParticleAdd.mat", true);      // ball touch sparks
             EnsureParticleMaterial("Assets/Resources/Materials/ParticleAlpha.mat", false);   // boost trail
-            EnsureBallMaterial("Assets/Resources/Materials/Ball.mat");
+            EnsureLitMaterials();
+            EnsureSkyMaterial("Assets/Resources/Materials/Sky.mat");
             EnsurePostProcessing();
             RemoveEdgeBlur();
+            EnsureSsao();
             EnsureScene();
             AssetDatabase.SaveAssets();
         }
@@ -46,15 +46,27 @@ namespace RocketWorld.Editor
                 AssetDatabase.CreateAsset(data, RendererPath);
                 rp = UniversalRenderPipelineAsset.Create(data);
                 AssetDatabase.CreateAsset(rp, RpPath);
-                // Lean defaults: no shadows/HDR/MSAA (SMAA is on the camera).
-                var so = new SerializedObject(rp);
-                SetBool(so, "m_SupportsHDR", false); SetBool(so, "m_MainLightShadowsSupported", false); SetBool(so, "m_AdditionalLightShadowsSupported", false);
-                SetBool(so, "m_SupportsTerrainHoles", false); SetBool(so, "m_SupportsDynamicBatching", false);
-                var msaa = so.FindProperty("m_MSAA"); if (msaa != null) msaa.intValue = 1;
-                var rs = so.FindProperty("m_RenderScale"); if (rs != null) rs.floatValue = 1f;
-                so.ApplyModifiedPropertiesWithoutUndo();
-                EditorUtility.SetDirty(rp);
             }
+            // High-quality look (applied on every run so an older generated asset is upgraded): HDR, soft cascaded shadows, 4x MSAA.
+            // GameRoot lowers render scale / MSAA / shadow distance at runtime on phones.
+            var so = new SerializedObject(rp);
+            SetBool(so, "m_SupportsHDR", true);
+            SetBool(so, "m_MainLightShadowsSupported", true);
+            SetBool(so, "m_AdditionalLightShadowsSupported", false);
+            SetBool(so, "m_SoftShadowsSupported", true);
+            SetInt(so, "m_SoftShadowQuality", 2);                       // medium
+            SetInt(so, "m_MainLightShadowmapResolution", 2048);
+            SetInt(so, "m_ShadowCascadeCount", 4);
+            SetFloat(so, "m_ShadowDistance", 140f);
+            SetFloat(so, "m_ShadowDepthBias", 1.0f);
+            SetFloat(so, "m_ShadowNormalBias", 1.0f);
+            SetBool(so, "m_SupportsCameraDepthTexture", true);
+            SetBool(so, "m_SupportsTerrainHoles", false); SetBool(so, "m_SupportsDynamicBatching", false);
+            SetInt(so, "m_ColorGradingMode", 1);                        // HDR grading
+            SetInt(so, "m_MSAA", 4);
+            SetFloat(so, "m_RenderScale", 1f);
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(rp);
             if (GraphicsSettings.defaultRenderPipeline != rp) GraphicsSettings.defaultRenderPipeline = rp;
             int current = QualitySettings.GetQualityLevel();
             for (int i = 0; i < QualitySettings.names.Length; i++)
@@ -140,17 +152,9 @@ namespace RocketWorld.Editor
                 AssetDatabase.DeleteAsset("Assets/Resources/Materials/EdgeBlur.mat");
         }
 
-        static void SetBool(SerializedObject so, string name, bool v) { var p = so.FindProperty(name); if (p != null) p.boolValue = v; }
-
-        static void EnsureMaterial(string path, string shaderName, Color color)
-        {
-            if (AssetDatabase.LoadAssetAtPath<Material>(path) != null) return;
-            var sh = Shader.Find(shaderName);
-            if (sh == null) { Debug.LogWarning("[RocketWorld] shader not found: " + shaderName); return; }
-            var m = new Material(sh);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color); else if (m.HasProperty("_Color")) m.SetColor("_Color", color);
-            AssetDatabase.CreateAsset(m, path);
-        }
+        static void SetBool(SerializedObject so, string name, bool v) { var p = so.FindProperty(name); if (p != null) p.boolValue = v; else Debug.Log("[RocketWorld] URP property not found: " + name); }
+        static void SetInt(SerializedObject so, string name, int v) { var p = so.FindProperty(name); if (p != null) p.intValue = v; else Debug.Log("[RocketWorld] URP property not found: " + name); }
+        static void SetFloat(SerializedObject so, string name, float v) { var p = so.FindProperty(name); if (p != null) p.floatValue = v; else Debug.Log("[RocketWorld] URP property not found: " + name); }
 
         /// <summary>URP Particles/Unlit, transparent, additive or alpha blended. The shader + keywords live in the asset, so they survive WebGL stripping.</summary>
         static void EnsureParticleMaterial(string path, bool additive)
@@ -176,30 +180,137 @@ namespace RocketWorld.Editor
             AssetDatabase.CreateAsset(m, path);
         }
 
-        /// <summary>URP Lit with the emission keyword on (the ball is lit by its own texture, like the web version's emissive 0.9).</summary>
-        static void EnsureBallMaterial(string path)
+        static Material GetOrCreate(string path, string shaderName)
         {
-            if (AssetDatabase.LoadAssetAtPath<Material>(path) != null) return;
-            var sh = Shader.Find("Universal Render Pipeline/Lit");
-            if (sh == null) { Debug.LogWarning("[RocketWorld] shader not found: Universal Render Pipeline/Lit"); return; }
-            var m = new Material(sh);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
-            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.35f);
-            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
-            m.EnableKeyword("_EMISSION");
-            if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.white * 0.9f);
-            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-            AssetDatabase.CreateAsset(m, path);
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            var sh = Shader.Find(shaderName);
+            if (sh == null) { Debug.LogWarning("[RocketWorld] shader not found: " + shaderName); return null; }
+            if (m == null) { m = new Material(sh); AssetDatabase.CreateAsset(m, path); }
+            else if (m.shader != sh) m.shader = sh;
+            return m;
         }
 
+        static void Kw(Material m, string keyword, bool on) { if (on) m.EnableKeyword(keyword); else m.DisableKeyword(keyword); }
+        static void Fl(Material m, string prop, float v) { if (m.HasProperty(prop)) m.SetFloat(prop, v); }
+        static void Col(Material m, string prop, Color c) { if (m.HasProperty(prop)) m.SetColor(prop, c); }
+
+        /// <summary>
+        /// The Lit materials the runtime code clones. Each asset carries the shader keywords its clones need (normal map, emission, clear coat,
+        /// detail maps), so those shader variants are compiled into the WebGL build; textures are assigned at runtime.
+        /// </summary>
+        static void EnsureLitMaterials()
+        {
+            var lit = "Universal Render Pipeline/Lit";
+            // endless baseplate: procedural albedo + normal + metallic/smoothness maps and a detail layer
+            var g = GetOrCreate("Assets/Resources/Materials/Baseplate.mat", lit);
+            if (g != null)
+            {
+                Col(g, "_BaseColor", Color.white); Fl(g, "_Smoothness", 1f); Fl(g, "_Metallic", 0f);
+                Kw(g, "_NORMALMAP", true); Kw(g, "_METALLICSPECGLOSSMAP", true); Kw(g, "_DETAIL_MULX2", true);
+                g.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; EditorUtility.SetDirty(g);
+            }
+            // the ball: Rocket League ball textures (diffuse + normal) and a pulsing cyan emissive mask
+            var b = GetOrCreate("Assets/Resources/Materials/Ball.mat", lit);
+            if (b != null)
+            {
+                Col(b, "_BaseColor", Color.white); Fl(b, "_Metallic", 0.6f); Fl(b, "_Smoothness", 0.72f);
+                Kw(b, "_NORMALMAP", true); Kw(b, "_EMISSION", true); Col(b, "_EmissionColor", Color.black);
+                b.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; EditorUtility.SetDirty(b);
+            }
+            // car: plain Lit for glass / tyres / rims / trim (properties set at runtime), emissive Lit for the headlights, Complex Lit with clear coat for the paint
+            var cb = GetOrCreate("Assets/Resources/Materials/CarBase.mat", lit);
+            if (cb != null) { Col(cb, "_BaseColor", Color.white); cb.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; EditorUtility.SetDirty(cb); }
+            var cl = GetOrCreate("Assets/Resources/Materials/CarLight.mat", lit);
+            if (cl != null) { Col(cl, "_BaseColor", Color.white); Kw(cl, "_EMISSION", true); Col(cl, "_EmissionColor", Color.white); cl.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; EditorUtility.SetDirty(cl); }
+            var cp = GetOrCreate("Assets/Resources/Materials/CarPaint.mat", "Universal Render Pipeline/Complex Lit")
+                     ?? GetOrCreate("Assets/Resources/Materials/CarPaint.mat", lit);
+            if (cp != null)
+            {
+                Col(cp, "_BaseColor", Color.white); Fl(cp, "_Metallic", 0.55f); Fl(cp, "_Smoothness", 0.6f);
+                if (cp.HasProperty("_ClearCoat")) { Fl(cp, "_ClearCoat", 1f); Fl(cp, "_ClearCoatMask", 1f); Fl(cp, "_ClearCoatSmoothness", 1f); Kw(cp, "_CLEARCOAT", true); }
+                cp.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; EditorUtility.SetDirty(cp);
+            }
+        }
+
+        /// <summary>Physically based procedural sky (Rayleigh / Mie scattering, high quality sun disc).</summary>
+        static void EnsureSkyMaterial(string path)
+        {
+            var m = GetOrCreate(path, "Skybox/Procedural");
+            if (m == null) return;
+            Fl(m, "_SunDisk", 2f); Kw(m, "_SUNDISK_HIGH_QUALITY", true); Kw(m, "_SUNDISK_SIMPLE", false);
+            Fl(m, "_SunSize", 0.045f); Fl(m, "_SunSizeConvergence", 5f);
+            Fl(m, "_AtmosphereThickness", 1.05f); Fl(m, "_Exposure", 1.25f);
+            Col(m, "_SkyTint", new Color(0.5f, 0.5f, 0.5f)); Col(m, "_GroundColor", new Color(0.28f, 0.28f, 0.29f));
+            EditorUtility.SetDirty(m);
+        }
+
+        /// <summary>Screen-space ambient occlusion (contact shadows under the car and the ball). Added once to the renderer.</summary>
+        static void EnsureSsao()
+        {
+            var data = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(RendererPath);
+            if (data == null) return;
+            foreach (var f in data.rendererFeatures) if (f is ScreenSpaceAmbientOcclusion) return;
+            var ssao = ScriptableObject.CreateInstance<ScreenSpaceAmbientOcclusion>();
+            ssao.name = "RocketWorld SSAO";
+            var sso = new SerializedObject(ssao);
+            var pi = sso.FindProperty("m_Settings.Intensity"); if (pi != null) pi.floatValue = 1.0f;
+            var pr = sso.FindProperty("m_Settings.Radius"); if (pr != null) pr.floatValue = 0.45f;
+            var pd = sso.FindProperty("m_Settings.Downsample"); if (pd != null) pd.boolValue = true;
+            sso.ApplyModifiedPropertiesWithoutUndo();
+            AssetDatabase.AddObjectToAsset(ssao, data);
+            if (!AssetDatabase.TryGetGUIDAndLocalFileIdentifier(ssao, out string _, out long localId)) { Debug.LogWarning("[RocketWorld] could not register the SSAO feature."); return; }
+            var so = new SerializedObject(data);
+            var feats = so.FindProperty("m_RendererFeatures"); var map = so.FindProperty("m_RendererFeatureMap");
+            if (feats == null || map == null) { Debug.LogWarning("[RocketWorld] renderer feature list not found."); return; }
+            int n = feats.arraySize;
+            feats.arraySize = n + 1; feats.GetArrayElementAtIndex(n).objectReferenceValue = ssao;
+            map.arraySize = n + 1; map.GetArrayElementAtIndex(n).longValue = localId;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(data);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[RocketWorld] added SSAO to the renderer.");
+        }
+
+        const string SceneStamp = "ProjectSettings/RocketWorldScene.v";
+        const string SceneVersion = "3";
+
+        /// <summary>
+        /// The boot scene is empty, but its lighting settings (skybox, fog, ambient) decide which shader variants survive WebGL stripping
+        /// (fog variants are dropped when no scene uses fog), so they are set here and the scene is regenerated when the version changes.
+        /// </summary>
         static void EnsureScene()
         {
-            if (!File.Exists(ScenePath))
+            bool stale = !File.Exists(ScenePath) || !File.Exists(SceneStamp) || File.ReadAllText(SceneStamp).Trim() != SceneVersion;
+            if (stale)
             {
                 var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                RenderSettings.skybox = AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Sky.mat");
+                RenderSettings.ambientMode = AmbientMode.Skybox;
+                RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
+                RenderSettings.fog = true;
+                RenderSettings.fogMode = FogMode.ExponentialSquared;
+                RenderSettings.fogDensity = 0.00045f;
+                RenderSettings.fogColor = new Color(0.72f, 0.80f, 0.90f);
+                Lightmapping.giWorkflowMode = Lightmapping.GIWorkflowMode.OnDemand;
                 EditorSceneManager.SaveScene(scene, ScenePath);
+                File.WriteAllText(SceneStamp, SceneVersion);
             }
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+        }
+    }
+
+    /// <summary>Import settings for the ball textures (the normal map must be imported as a normal map).</summary>
+    public class BallTextureImporter : AssetPostprocessor
+    {
+        void OnPreprocessTexture()
+        {
+            if (!assetPath.StartsWith("Assets/Resources/Ball/")) return;
+            string n = Path.GetFileNameWithoutExtension(assetPath);
+            if (!n.StartsWith("Ball_")) return;
+            var ti = (TextureImporter)assetImporter;
+            if (n == "Ball_N") ti.textureType = TextureImporterType.NormalMap;
+            ti.mipmapEnabled = true; ti.anisoLevel = 8; ti.wrapMode = TextureWrapMode.Repeat;
+            ti.maxTextureSize = 1024; ti.isReadable = false;
         }
     }
 }

@@ -54,8 +54,8 @@ namespace RocketWorld
             foreach (var r in model.GetComponentsInChildren<Renderer>())
             {
                 r.enabled = true;
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                r.receiveShadows = false;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                r.receiveShadows = true;
                 var oldMats = r.sharedMaterials;
                 var newMats = new Material[oldMats.Length];
                 for (int i = 0; i < oldMats.Length; i++)
@@ -72,43 +72,46 @@ namespace RocketWorld
                 box.transform.localPosition = new Vector3(0, HeightM * 0.5f + bottomY, 0);
                 var br = box.GetComponent<Renderer>();
                 br.sharedMaterial = MakeUrpLit(null, body);
-                br.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                br.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             }
             root.gameObject.AddComponent<BoostFx>();
             return root;
         }
 
-        /// <summary>URP Lit material that is always included in WebGL builds (unlike glTFast shader graphs).</summary>
-        static Material MakeUrpLit(Material source, Color bodyFallback)
+        static Material _paintT, _baseT, _lightT;
+
+        static Material Template(ref Material cache, string resName)
         {
-            var sh = Shader.Find("Universal Render Pipeline/Lit");
-            if (sh == null) sh = Shader.Find("Universal Render Pipeline/Simple Lit");
-            if (sh == null) sh = Shader.Find("Sprites/Default");
-            var m = new Material(sh != null ? sh : Shader.Find("Hidden/InternalErrorShader"));
+            if (cache == null) cache = Resources.Load<Material>("Materials/" + resName);
+            if (cache == null) { var sh = Shader.Find("Universal Render Pipeline/Lit"); if (sh != null) cache = new Material(sh); }
+            return cache;
+        }
+
+        /// <summary>
+        /// Physically based car materials, cloned from the Lit / Complex Lit assets in Resources/Materials (they carry the shader keywords, so the
+        /// variants exist in WebGL builds, unlike glTFast shader graphs): clear-coated metallic paint, glossy glass, rubber tyres, gold alloy rims,
+        /// satin dark trim and emissive headlights (HDR, so they bloom).
+        /// </summary>
+        static Material MakeUrpLit(Material source, Color bodyColor)
+        {
             string n = source != null ? source.name : "Body";
-            Color c = bodyFallback;
-            float metal = 0.25f, rough = 0.35f;
-            Color emissive = Color.black;
-            if (Has(n, "Window")) { c = new Color(0.05f, 0.05f, 0.06f); metal = 0f; rough = 0.1f; }
-            else if (Has(n, "Headlight")) { c = new Color(0.96f, 0.98f, 1f); metal = 0f; rough = 0.2f; emissive = new Color(0.62f, 0.94f, 1f) * 1.4f; }
-            else if (Has(n, "Alpha") || Has(n, "Dieci") || Has(n, "Wheel") || Has(n, "Tire")) { c = new Color(0.08f, 0.08f, 0.09f); metal = 0.1f; rough = 0.7f; }
-            else if (IsBody(n)) { c = bodyFallback; metal = 0.25f; rough = 0.3f; }
-            else if (source != null)
+            Material m;
+            Color c; float metal, smooth; Color emissive = Color.black;
+            if (Has(n, "Headlight")) { m = new Material(Template(ref _lightT, "CarLight")); c = new Color(0.9f, 0.95f, 1f); metal = 0f; smooth = 0.9f; emissive = new Color(0.62f, 0.94f, 1f) * 3.2f; }
+            else if (IsBody(n)) { m = new Material(Template(ref _paintT, "CarPaint")); c = bodyColor; metal = 0.55f; smooth = 0.62f; }
+            else
             {
-                // Try to keep a plausible colour from the imported material.
-                if (source.HasProperty("baseColorFactor")) c = source.GetColor("baseColorFactor");
-                else if (source.HasProperty("_BaseColor")) c = source.GetColor("_BaseColor");
-                else if (source.HasProperty("_Color")) c = source.GetColor("_Color");
+                m = new Material(Template(ref _baseT, "CarBase"));
+                if (Has(n, "Window")) { c = new Color(0.012f, 0.017f, 0.022f); metal = 0f; smooth = 0.98f; }
+                else if (Has(n, "Rim")) { c = new Color(0.83f, 0.62f, 0.22f); metal = 1f; smooth = 0.8f; }            // gold alloy
+                else if (Has(n, "Tread") || Has(n, "Dieci") || Has(n, "Tire")) { c = new Color(0.025f, 0.025f, 0.028f); metal = 0f; smooth = 0.16f; }
+                else if (Has(n, "Paint")) { c = new Color(0.02f, 0.02f, 0.024f); metal = 0.2f; smooth = 0.78f; }       // gloss black trim
+                else { c = new Color(0.045f, 0.045f, 0.05f); metal = 0.6f; smooth = 0.42f; }                           // chassis
             }
             if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
-            else if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
-            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 1f - rough);
-            if (m.HasProperty("_EmissionColor"))
-            {
-                m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", emissive);
-            }
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
+            if (emissive.maxColorComponent > 0f && m.HasProperty("_EmissionColor")) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", emissive); }
             m.name = "RW_" + n;
             return m;
         }
@@ -143,29 +146,8 @@ namespace RocketWorld
             return b;
         }
 
-        static void Paint(Material m, Color body)
-        {
-            string n = m.name;
-            if (Has(n, "Window")) Set(m, Color.black, 0f, 0.1f, Color.black);
-            else if (Has(n, "Headlight")) Set(m, new Color(0.96f, 0.98f, 1f), 0f, 0.2f, new Color(0.62f, 0.94f, 1f) * 1.4f);
-            else if (Has(n, "Alpha")) Set(m, new Color(0.04f, 0.04f, 0.05f), 0.5f, 0.4f, Color.black);
-            else if (Has(n, "Dieci")) Set(m, new Color(0.08f, 0.08f, 0.09f), 0f, 0.95f, Color.black);
-            else if (IsBody(n)) Set(m, body, 0.25f, 0.3f, Color.black);
-            else Set(m, new Color(0.1f, 0.1f, 0.11f), 0.3f, 0.4f, Color.black);
-        }
-
         static bool Has(string s, string part) => s.IndexOf(part, System.StringComparison.OrdinalIgnoreCase) >= 0;
 
-        // glTFast's shader graph exposes baseColorFactor/metallicFactor/roughnessFactor/emissiveFactor; URP Lit uses _BaseColor/_Metallic/_Smoothness/_EmissionColor.
-        static void Set(Material m, Color c, float metal, float rough, Color emissive)
-        {
-            Prop(m, c, "baseColorFactor", "_BaseColor", "_Color");
-            Prop(m, emissive, "emissiveFactor", "_EmissionColor");
-            if (m.HasProperty("metallicFactor")) m.SetFloat("metallicFactor", metal); else if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
-            if (m.HasProperty("roughnessFactor")) m.SetFloat("roughnessFactor", rough); else if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 1f - rough);
-            if (m.HasProperty("baseColorTexture")) m.SetTexture("baseColorTexture", null);
-            if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", null);
-        }
         static void Prop(Material m, Color c, params string[] names) { foreach (var n in names) if (m.HasProperty(n)) { m.SetColor(n, c); return; } }
     }
 }

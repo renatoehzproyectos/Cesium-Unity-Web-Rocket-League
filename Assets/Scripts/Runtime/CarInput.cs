@@ -19,6 +19,7 @@ namespace RocketWorld
         public bool BallPressed { get; private set; }
 
         InputBindings _bindings;
+        TouchControls _touch;
         Edge _eReset, _eBall;
 
         float Axis(CarAction a)
@@ -27,7 +28,7 @@ namespace RocketWorld
             return Mathf.Max(InputDevices.KeyValue(b.key0), InputDevices.KeyValue(b.key1), InputDevices.PadValue(b.pad));
         }
 
-        void Awake() { _bindings = InputBindings.Load(); }
+        void Awake() { _bindings = InputBindings.Load(); _touch = gameObject.AddComponent<TouchControls>(); }
 
         void Update()
         {
@@ -41,6 +42,11 @@ namespace RocketWorld
             bool hyper = Axis(CarAction.HyperBoost) > 0.5f;
             // Left stick up/down also pitches the car in the air (up = nose down, like Rocket League); it does nothing on the ground.
             float stickPitch = InputDevices.LeftStick().y;
+            if (_touch != null && _touch.Active)
+            {
+                th += _touch.Stick.y; st += _touch.Stick.x;                   // joystick: up/down = throttle (pitch in the air), left/right = steer
+                jump |= _touch.Jump; boost |= _touch.Boost;
+            }
             th = Mathf.Clamp(th, -1, 1); st = Mathf.Clamp(st, -1, 1);
             controls = new Controls
             {

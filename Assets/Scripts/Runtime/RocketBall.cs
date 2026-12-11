@@ -37,6 +37,7 @@ namespace RocketWorld
         Rigidbody _rb;
         SphereCollider _col;
         Transform _model;
+        Material _mat;
         BallSparks _sparks;
         Vector3 _prevPos, _currPos;
         Quaternion _prevRot = Quaternion.identity, _currRot = Quaternion.identity;
@@ -147,24 +148,37 @@ namespace RocketWorld
             if (_subscribed) { Physics.ContactModifyEvent -= OnContactModify; Physics.ContactModifyEventCCD -= OnContactModify; }
         }
 
+        static readonly Color GlowColor = new Color(0.1f, 1f, 0.9f);
+
+        /// <summary>Cyan emissive pulse: a steady faint glow plus a bright flash once a second (HDR, so it blooms).</summary>
+        void UpdateGlow()
+        {
+            if (_mat == null) return;
+            float pulse = Mathf.Clamp01((Time.time % 1f - 0.875f) * 8f);
+            _mat.SetColor("_EmissionColor", GlowColor * (0.22f + 3.2f * pulse));
+        }
+
         void BuildVisual()
         {
             _model = new GameObject("BallModel").transform;
             _model.SetParent(_go.transform, false);
-            var prefab = Resources.Load<GameObject>("Ball/Ball");
-            var tex = Resources.Load<Texture2D>("Ball/ball_d");
+            // The exact RocketGym ball: Ball_DefaultBall00 mesh with its diffuse + normal maps and the cyan glow mask (baked from the
+            // original RGB map: smoothstep(.3,.55,min(g,b))), metallic 0.6 / glossy, reflecting the sky, with the glow pulsing once a second.
+            var prefab = Resources.Load<GameObject>("Ball/Ball_DefaultBall00");
             var baseMat = Resources.Load<Material>("Materials/Ball");
             Material mat = null;
             if (baseMat != null)
             {
                 mat = new Material(baseMat) { name = "RW_Ball" };                 // instance of the asset: its shader variants are in the build
-                if (tex != null)
-                {
-                    tex.wrapMode = TextureWrapMode.Repeat;                         // the model's UVs run through [0..1] x [1..2]
-                    if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
-                    if (mat.HasProperty("_EmissionMap")) mat.SetTexture("_EmissionMap", tex);
-                    if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", Color.white * 0.9f);
-                }
+                var d = Resources.Load<Texture2D>("Ball/Ball_D");
+                var nrm = Resources.Load<Texture2D>("Ball/Ball_N");
+                var glow = Resources.Load<Texture2D>("Ball/Ball_Glow");
+                if (d != null && mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", d);
+                if (nrm != null && mat.HasProperty("_BumpMap")) { mat.SetTexture("_BumpMap", nrm); mat.SetFloat("_BumpScale", 1f); }
+                if (glow != null && mat.HasProperty("_EmissionMap")) mat.SetTexture("_EmissionMap", glow);
+                mat.EnableKeyword("_EMISSION");
+                _mat = mat;
+                UpdateGlow();
             }
 
             GameObject inst;
@@ -182,7 +196,7 @@ namespace RocketWorld
                 }
                 foreach (var r in rs)
                 {
-                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On; r.receiveShadows = true;
                     if (mat != null) { var ms = new Material[r.sharedMaterials.Length]; for (int i = 0; i < ms.Length; i++) ms[i] = mat; r.sharedMaterials = ms; }
                 }
             }
@@ -205,6 +219,7 @@ namespace RocketWorld
         void Update()
         {
             if (car == null) return;
+            UpdateGlow();
             if (car.input != null && car.input.BallPressed) Summon();
             if (!Exists) return;
             // Far from the car (or fell out of the world): bring it back in front of the car.

@@ -21,8 +21,6 @@ namespace RocketWorld
         public RocketBall ball;
         public Camera cam;
 
-        static readonly Color Sky = new Color(0.62f, 0.78f, 0.95f);
-
         void Awake()
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -59,40 +57,55 @@ namespace RocketWorld
 
         void BuildEnvironment()
         {
+            // Sun: low warm light with soft cascaded shadows; the procedural sky (Rayleigh / Mie scattering) follows its direction.
             var l = new GameObject("Sun");
             var sun = l.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.shadows = LightShadows.None;
-            sun.intensity = 1.15f;
-            sun.color = new Color(1f, 0.97f, 0.9f);
-            l.transform.rotation = Quaternion.Euler(52f, -30f, 0f);
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 1f;
+            sun.intensity = 2.1f;
+            sun.color = new Color(1f, 0.95f, 0.87f);
+            l.transform.rotation = Quaternion.Euler(38f, -35f, 0f);
             RenderSettings.sun = sun;
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.62f, 0.66f, 0.72f);
+
+            var sky = Resources.Load<Material>("Materials/Sky");
+            if (sky != null) RenderSettings.skybox = sky;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Skybox;          // image-based ambient light from the sky
+            RenderSettings.ambientIntensity = 1f;
+            RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Skybox;   // sky reflections on paint, glass, metal and the ball
+            RenderSettings.reflectionIntensity = 1f;
             RenderSettings.fog = true;
-            RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = Sky;
-            RenderSettings.fogStartDistance = 400f;
-            RenderSettings.fogEndDistance = 4000f;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;                            // aerial perspective: the far floor melts into the haze
+            RenderSettings.fogDensity = 0.00045f;
+            RenderSettings.fogColor = new Color(0.72f, 0.80f, 0.90f);
+            DynamicGI.UpdateEnvironment();
         }
 
         void BuildCamera()
         {
+            bool lowEnd = Application.isMobilePlatform;
+            var rp = UniversalRenderPipeline.asset;
+            if (rp != null && lowEnd)
+            {
+                rp.renderScale = 0.8f; rp.msaaSampleCount = 2; rp.shadowDistance = 70f;     // phones: lighter frame, same look
+            }
+
             var go = new GameObject("Main Camera") { tag = "MainCamera" };
             cam = go.AddComponent<Camera>();
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = Sky;
-            cam.nearClipPlane = 0.5f;
+            cam.clearFlags = CameraClearFlags.Skybox;
+            cam.nearClipPlane = 0.4f;
             cam.farClipPlane = 15000f;
             cam.fieldOfView = 72f;
-            cam.allowHDR = false;
-            cam.allowMSAA = false;
+            cam.allowHDR = true;
+            cam.allowMSAA = true;
             var data = cam.GetUniversalAdditionalCameraData();
-            data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
-            data.antialiasingQuality = AntialiasingQuality.Medium;
-            data.renderShadows = false;
+            data.antialiasing = AntialiasingMode.None;                                      // MSAA from the pipeline asset
+            data.renderShadows = true;
+            data.renderPostProcessing = true;
+            data.requiresDepthTexture = true;
             go.AddComponent<AudioListener>();
             go.AddComponent<ChaseCamera>().car = carCtl;
+            PostFx.Create(lowEnd);
         }
     }
 }
