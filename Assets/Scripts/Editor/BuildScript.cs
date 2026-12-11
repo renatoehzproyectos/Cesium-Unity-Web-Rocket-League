@@ -18,6 +18,8 @@ namespace RocketWorld.Editor
             PlayerSettings.WebGL.template = "APPLICATION:Default";
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
             PlayerSettings.WebGL.decompressionFallback = false;
+            PlayerSettings.WebGL.threadsSupport = false;   // no COOP/COEP headers needed on Vercel
+            PlayerSettings.WebGL.dataCaching = false;
             string path = "build/WebGL";
             var args = System.Environment.GetCommandLineArgs();
             for (int i = 0; i < args.Length - 1; i++) if (args[i] == "-customBuildPath") path = args[i + 1];
