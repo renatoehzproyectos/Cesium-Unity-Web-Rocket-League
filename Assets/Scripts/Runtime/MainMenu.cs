@@ -76,7 +76,7 @@ namespace RocketWorld
             scaler.matchWidthOrHeight = 1f;                                       // scale = screen height / 756
             cgo.AddComponent<GraphicRaycaster>();
 
-            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            var font = UiFont.Get();
             var orange = MakeSprite("UI/menu_highlight_selected");
             var streak = MakeStreakSprite();
             Hovered = -1;
@@ -109,7 +109,7 @@ namespace RocketWorld
                 var tgo = new GameObject("Label");
                 tgo.transform.SetParent(go.transform, false);
                 var t = tgo.AddComponent<Text>();
-                t.text = label; t.font = font; t.fontSize = FontSize; t.fontStyle = FontStyle.Bold;
+                t.text = label; t.font = font; t.fontSize = FontSize; t.fontStyle = FontStyle.Normal;
                 t.alignment = TextAnchor.MiddleLeft; t.color = Color.white; t.raycastTarget = false;
                 t.horizontalOverflow = HorizontalWrapMode.Overflow; t.verticalOverflow = VerticalWrapMode.Overflow;
                 var trt = (RectTransform)tgo.transform;

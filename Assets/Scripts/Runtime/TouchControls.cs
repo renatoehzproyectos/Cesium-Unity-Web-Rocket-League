@@ -142,8 +142,8 @@ namespace RocketWorld
             g.transform.SetParent(parent, false);
             var t = g.AddComponent<Text>();
             t.text = text; t.alignment = TextAnchor.MiddleCenter; t.raycastTarget = false;
-            t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            t.fontStyle = FontStyle.Bold; t.color = new Color(1f, 1f, 1f, 0.95f);
+            t.font = UiFont.Get();
+            t.fontStyle = FontStyle.Normal; t.color = new Color(1f, 1f, 1f, 0.95f);
             t.horizontalOverflow = HorizontalWrapMode.Overflow; t.verticalOverflow = VerticalWrapMode.Overflow;
             t.resizeTextForBestFit = false;
             var rt = (RectTransform)g.transform;
