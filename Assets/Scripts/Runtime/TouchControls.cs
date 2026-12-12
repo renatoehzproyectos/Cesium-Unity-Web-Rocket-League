@@ -77,7 +77,7 @@ namespace RocketWorld
                     continue;
                 }
                 if (ended) continue;
-                if (_joyId < 0 && t.phase == TouchPhase.Began && p.x < Screen.width * 0.5f && !OnButton(p))
+                if (_joyId < 0 && t.phase == TouchPhase.Began && p.x < Screen.width * 0.5f && !OnButton(p) && !MainMenu.Covers(p))
                 {
                     _joyId = t.touchId; joyAlive = true;
                     var safe = Screen.safeArea;

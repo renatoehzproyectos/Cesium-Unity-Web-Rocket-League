@@ -48,10 +48,11 @@ namespace RocketWorld
             gameObject.AddComponent<CarSimLoop>().Init(carCtl, ball);
 
             BuildCamera();
+            gameObject.AddComponent<MainMenu>();
 
             // start: on the ground at the origin facing +Z, ball 8 m ahead
             Physics.SyncTransforms();
-            carCtl.PlaceDirect(new Vector3(0f, 0.34f + 0.12f, 0f), Quaternion.identity);
+            carCtl.PlaceDirect(new Vector3(0f, 0.34f + 0.12f, 0f), Quaternion.Euler(0f, 125f, 0f));
             ball.Summon();
         }
 

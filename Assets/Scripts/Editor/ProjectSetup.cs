@@ -314,4 +314,22 @@ namespace RocketWorld.Editor
             ti.maxTextureSize = 1024; ti.isReadable = false;
         }
     }
+
+    /// <summary>Menu textures: exact size (no power-of-two resize), no mip maps, clamped, transparent edges.</summary>
+    public class UiTextureImporter : AssetPostprocessor
+    {
+        void OnPreprocessTexture()
+        {
+            if (!assetPath.StartsWith("Assets/Resources/UI/")) return;
+            var ti = (TextureImporter)assetImporter;
+            ti.textureType = TextureImporterType.Default;
+            ti.npotScale = TextureImporterNPOTScale.None;
+            ti.mipmapEnabled = false;
+            ti.wrapMode = TextureWrapMode.Clamp;
+            ti.filterMode = FilterMode.Bilinear;
+            ti.alphaIsTransparency = true;
+            ti.maxTextureSize = 2048;
+            ti.textureCompression = TextureImporterCompression.Uncompressed;
+        }
+    }
 }

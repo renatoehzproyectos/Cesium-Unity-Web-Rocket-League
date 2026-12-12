@@ -11,6 +11,9 @@ namespace RocketWorld
         bool _ready;
         float _fov = 80f;
         Camera _cam;
+        // Start pose (like the garage shot): the car seen from the front-left at 3/4, camera low and close, until the player first acts.
+        bool _intro = true, _introSet;
+        Vector3 _introAnchor;
 
         static float Blend(float rate, float dt) => 1f - Mathf.Exp(-rate * dt);
 
@@ -24,6 +27,22 @@ namespace RocketWorld
             var carPos = car.visual != null ? car.visual.position : car.transform.position;
             var carFwd = car.visual != null ? car.visual.forward : car.transform.forward;
             bool grounded = car.State.isOnGround;
+
+            if (_intro)
+            {
+                if (!_introSet) { _introAnchor = new Vector3(car.transform.position.x, 0f, car.transform.position.z); _introSet = true; }
+                transform.SetPositionAndRotation(_introAnchor + new Vector3(0f, 1.05f, -4.7f), Quaternion.Euler(5f, 0f, 0f));
+                _fov = 40f;
+                if (_cam != null) _cam.fieldOfView = _fov;
+                var c = car.input != null ? car.input.controls : default;
+                bool acted = Mathf.Abs(c.throttle) > 0.01f || Mathf.Abs(c.steer) > 0.01f || Mathf.Abs(c.pitch) > 0.01f || Mathf.Abs(c.yaw) > 0.01f
+                             || Mathf.Abs(c.roll) > 0.01f || c.jump || c.boost || c.handbrake || c.hyper;
+                if (!acted) return;
+                // first input: hand over to the chase camera, starting from this exact pose
+                _intro = false; _ready = true;
+                _heading = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+                _lookOffset = (transform.position + transform.forward * 6f) - carPos;
+            }
 
             var vel = car.UnityVelocity; var hv = new Vector3(vel.x, 0, vel.z);
             var dir = Vector3.ProjectOnPlane(carFwd, Vector3.up);
