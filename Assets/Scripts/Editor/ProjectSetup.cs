@@ -213,8 +213,8 @@ namespace RocketWorld.Editor
             var b = GetOrCreate("Assets/Resources/Materials/Ball.mat", lit);
             if (b != null)
             {
-                Col(b, "_BaseColor", Color.white); Fl(b, "_Metallic", 0.6f); Fl(b, "_Smoothness", 0.72f);
-                Kw(b, "_NORMALMAP", true); Kw(b, "_EMISSION", true); Col(b, "_EmissionColor", Color.black);
+                Col(b, "_BaseColor", new Color(1.2f, 1.2f, 1.2f)); Fl(b, "_Metallic", 0f); Fl(b, "_Smoothness", 1f);
+                Kw(b, "_NORMALMAP", true); Kw(b, "_METALLICSPECGLOSSMAP", true); Kw(b, "_EMISSION", true); Col(b, "_EmissionColor", Color.black);
                 b.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; EditorUtility.SetDirty(b);
             }
             // car: plain Lit for glass / tyres / rims / trim (properties set at runtime), emissive Lit for the headlights, Complex Lit with clear coat for the paint
@@ -309,6 +309,7 @@ namespace RocketWorld.Editor
             if (!n.StartsWith("Ball_")) return;
             var ti = (TextureImporter)assetImporter;
             if (n == "Ball_N") ti.textureType = TextureImporterType.NormalMap;
+            if (n == "Ball_Mask") { ti.sRGBTexture = false; ti.alphaSource = TextureImporterAlphaSource.FromInput; ti.alphaIsTransparency = false; }
             ti.mipmapEnabled = true; ti.anisoLevel = 8; ti.wrapMode = TextureWrapMode.Repeat;
             ti.maxTextureSize = 1024; ti.isReadable = false;
         }

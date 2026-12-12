@@ -148,14 +148,14 @@ namespace RocketWorld
             if (_subscribed) { Physics.ContactModifyEvent -= OnContactModify; Physics.ContactModifyEventCCD -= OnContactModify; }
         }
 
-        static readonly Color GlowColor = new Color(0.1f, 1f, 0.9f);
+        static readonly Color GlowColor = new Color(0.35f, 1f, 0.95f);
 
-        /// <summary>Cyan emissive pulse: a steady faint glow plus a bright flash once a second (HDR, so it blooms).</summary>
+        /// <summary>The ball's little light (the red-channel dots of the original texture): steady glow plus a flash once a second (HDR, so it blooms).</summary>
         void UpdateGlow()
         {
             if (_mat == null) return;
             float pulse = Mathf.Clamp01((Time.time % 1f - 0.875f) * 8f);
-            _mat.SetColor("_EmissionColor", GlowColor * (0.22f + 3.2f * pulse));
+            _mat.SetColor("_EmissionColor", GlowColor * (1.6f + 4f * pulse));
         }
 
         void BuildVisual()
@@ -173,6 +173,8 @@ namespace RocketWorld
                 var d = Resources.Load<Texture2D>("Ball/Ball_D");
                 var nrm = Resources.Load<Texture2D>("Ball/Ball_N");
                 var glow = Resources.Load<Texture2D>("Ball/Ball_Glow");
+                var msk = Resources.Load<Texture2D>("Ball/Ball_Mask");
+                if (msk != null && mat.HasProperty("_MetallicGlossMap")) { mat.SetTexture("_MetallicGlossMap", msk); mat.SetFloat("_Smoothness", 1f); }
                 if (d != null && mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", d);
                 if (nrm != null && mat.HasProperty("_BumpMap")) { mat.SetTexture("_BumpMap", nrm); mat.SetFloat("_BumpScale", 1f); }
                 if (glow != null && mat.HasProperty("_EmissionMap")) mat.SetTexture("_EmissionMap", glow);
