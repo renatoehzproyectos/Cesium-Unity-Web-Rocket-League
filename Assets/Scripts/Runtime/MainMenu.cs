@@ -12,8 +12,9 @@ namespace RocketWorld
     /// Five plain buttons (PLAY, GARAGE, TRAINING, SHOP, ROCKET PASS) laid out pixel for pixel on a 1344 x 756 reference image:
     /// same size and position as the reference, scaled with the screen height (so on a 16:9 screen it matches the image exactly).
     /// They do nothing yet: listen to <see cref="Clicked"/> to hook an action to each one.
-    /// Hover: the hovered button gets the orange block (a white brick shrinks away as it slides in left to right, then two yellow streaks
-    /// sweep across it, pause 1 s and repeat); the buttons above it turn white, the ones below stay dim.
+    /// Hover: the hovered button gets a dark grey block joining it to the left edge of the screen and the orange block slides in left to
+    /// right, with a white brick at its leading edge that shrinks away; then two thin yellow streaks sweep along its top and bottom edges,
+    /// pause 1 s and repeat. The buttons above the hovered one turn white, the ones below stay dim.
     /// </summary>
     public class MainMenu : MonoBehaviour
     {
@@ -28,7 +29,9 @@ namespace RocketWorld
         const float TextLeft = 32f;                                               // text starts at x = 52 in the reference
         const int FontSize = 40;
         const float BlockH = 65f;                                                 // orange block height (298 x 65 in the reference)
-        const float NoodleThickness = 15f;
+        const float StreakThickness = 3.5f;                                        // the thin yellow lines on the block's top / bottom edges
+        const float TopStreakLen = 64f, BottomStreakLen = 72f;                      // measured on the reference (about 0.215 / 0.24 of the block)
+        static readonly Color BandColor = new Color(0.227f, 0.204f, 0.27f, 0.96f); // dark grey-violet, sampled from the reference
 
         static readonly List<RectTransform> Rects = new List<RectTransform>();
         /// <summary>Index of the button under the pointer, or -1.</summary>
@@ -75,8 +78,7 @@ namespace RocketWorld
 
             var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             var orange = MakeSprite("UI/menu_highlight_selected");
-            var white = MakeSprite("UI/menu_highlight_white");
-            var noodle = MakeNoodleSprite();
+            var streak = MakeStreakSprite();
             Hovered = -1;
             for (int i = 0; i < Labels.Length; i++)
             {
@@ -99,8 +101,10 @@ namespace RocketWorld
 
                 var fx = go.AddComponent<MenuButton>();
                 fx.index = i;
+                // back to front: dark band to the screen edge, orange block, white brick at the block's leading edge
+                fx.band = RectImage(go.transform, "Band", BandColor, -X, X + 14f);   // from the left edge of the screen to just under the block
                 fx.fill = BlockImage(go.transform, "Orange", orange, Color.white);
-                fx.brick = BlockImage(go.transform, "Brick", white, Color.white);
+                fx.brick = RectImage(go.transform, "Brick", Color.white, 0f, 0f);
 
                 var tgo = new GameObject("Label");
                 tgo.transform.SetParent(go.transform, false);
@@ -113,9 +117,9 @@ namespace RocketWorld
                 trt.offsetMin = new Vector2(TextLeft, 0f); trt.offsetMax = Vector2.zero;
                 fx.label = t;
 
-                // two yellow streaks: one above the block leaning right, one below it leaning left (as in the reference)
-                fx.noodleTop = Noodle(go.transform, "StreakTop", noodle, 44f, -28f, out fx.noodleTopImg);
-                fx.noodleBottom = Noodle(go.transform, "StreakBottom", noodle, 56f, 25f, out fx.noodleBottomImg);
+                // two thin pale-yellow streaks lying on the block's top and bottom edges (as in the reference)
+                fx.noodleTop = Streak(go.transform, "StreakTop", streak, TopStreakLen, out fx.noodleTopImg);
+                fx.noodleBottom = Streak(go.transform, "StreakBottom", streak, BottomStreakLen, out fx.noodleBottomImg);
 
                 Rects.Add(rt);
             }
@@ -139,16 +143,29 @@ namespace RocketWorld
             return img;
         }
 
-        static RectTransform Noodle(Transform parent, string name, Sprite sprite, float length, float angle, out Image img)
+        /// <summary>A plain coloured rectangle as tall as the block, x / width in button-local reference pixels.</summary>
+        static Image RectImage(Transform parent, string name, Color color, float x, float width)
+        {
+            var g = new GameObject(name);
+            g.transform.SetParent(parent, false);
+            var img = g.AddComponent<Image>();
+            img.color = color; img.raycastTarget = false; img.enabled = false;
+            var rt = (RectTransform)g.transform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f); rt.pivot = new Vector2(0f, 1f);
+            rt.sizeDelta = new Vector2(width, BlockH);
+            rt.anchoredPosition = new Vector2(x, (BlockH - H) * 0.5f);
+            return img;
+        }
+
+        static RectTransform Streak(Transform parent, string name, Sprite sprite, float length, out Image img)
         {
             var g = new GameObject(name);
             g.transform.SetParent(parent, false);
             img = g.AddComponent<Image>();
-            img.sprite = sprite; img.color = new Color(1f, 0.86f, 0.15f, 0f); img.raycastTarget = false;
+            img.sprite = sprite; img.color = new Color(1f, 0.86f, 0.32f, 0f); img.raycastTarget = false; img.enabled = false;
             var rt = (RectTransform)g.transform;
             rt.anchorMin = rt.anchorMax = new Vector2(0f, 1f); rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2(NoodleThickness, length);
-            rt.localEulerAngles = new Vector3(0f, 0f, angle);
+            rt.sizeDelta = new Vector2(length, StreakThickness);
             return rt;
         }
 
@@ -159,21 +176,23 @@ namespace RocketWorld
             return Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
         }
 
-        /// <summary>Soft-edged capsule (white; tinted yellow by the Image).</summary>
-        static Sprite MakeNoodleSprite()
+        /// <summary>Thin horizontal line, bright in the middle and fading out at both ends (white; tinted yellow by the Image).</summary>
+        static Sprite MakeStreakSprite()
         {
-            const int w = 32, h = 128;
+            const int w = 128, h = 8;
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
             var px = new Color32[w * h];
-            float r = w * 0.5f - 1f, cx = (w - 1) * 0.5f;
             for (int y = 0; y < h; y++)
+            {
+                float vy = 1f - Mathf.Abs((y + 0.5f) / h * 2f - 1f);                   // soft top / bottom edge
+                vy = Mathf.Clamp01(vy * 1.6f);
                 for (int x = 0; x < w; x++)
                 {
-                    float cy = Mathf.Clamp(y, r, h - 1 - r);                           // nearest point on the capsule's core segment
-                    float d = Mathf.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
-                    float a = Mathf.Clamp01(r - d + 0.5f);
+                    float ux = 1f - Mathf.Abs((x + 0.5f) / w * 2f - 1f);              // 0 at the ends, 1 in the middle
+                    float a = Mathf.Clamp01(ux * 3f) * vy;
                     px[y * w + x] = new Color32(255, 255, 255, (byte)(a * 255f));
                 }
+            }
             tex.SetPixels32(px); tex.Apply(false, true);
             return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
         }
@@ -184,14 +203,16 @@ namespace RocketWorld
     {
         public int index;
         public Text label;
-        public Image fill, brick;
+        public Image fill, brick, band;
         public RectTransform noodleTop, noodleBottom;
         public Image noodleTopImg, noodleBottomImg;
 
         const float EnterTime = 0.30f, ExitTime = 0.12f;       // block entry / exit, seconds
-        const float BrickMax = 0.085f;                         // white brick width at the start, as a fraction of the block (~25 px)
+        const float BrickWidth = 26f;                          // white brick width at the start of the entry (px)
+        const float BandAlpha = 0.96f;
         const float StreakTravel = 0.85f, StreakGap = 1.0f;    // one left-to-right pass, then 1 s of nothing
-        const float W = 298f, H = 62f;
+        const float W = 298f, H = 62f, BlockH = 65f;
+        const float TopLen = 64f, BotLen = 72f;
         static readonly Color White = Color.white;
         static readonly Color Dark = new Color(0.17f, 0.10f, 0.07f, 1f);   // text on the orange block
         static readonly Color Dim = new Color(0.42f, 0.42f, 0.42f, 0.55f); // buttons below the hovered one: off and dark
@@ -213,8 +234,13 @@ namespace RocketWorld
 
             // orange block slides in from the left; the white brick at its left end shrinks to nothing as the block reaches full size
             fill.fillAmount = e; fill.enabled = e > 0.001f;
-            float bf = hov ? BrickMax * (1f - e) : 0f;
-            brick.fillAmount = bf; brick.enabled = bf > 0.001f;
+            // dark band joining the button to the left edge of the screen, fading in with the block
+            float ba = Mathf.Clamp01(e * 2.5f);
+            var bc = band.color; bc.a = BandAlpha * ba; band.color = bc; band.enabled = ba > 0.001f;
+            // white brick at the block's leading edge: starts as a vertical slab, narrows as the block advances, gone when the block is complete
+            float bw = hov ? BrickWidth * (1f - e) : 0f;
+            brick.enabled = bw > 0.3f;
+            if (brick.enabled) { var brt = brick.rectTransform; brt.anchoredPosition = new Vector2(e * W, brt.anchoredPosition.y); brt.sizeDelta = new Vector2(bw, brt.sizeDelta.y); }
 
             // text: dark on the orange block, white above the hovered button, dim below it
             if (hov) { label.color = Color.Lerp(White, Dark, Mathf.InverseLerp(0.15f, 0.55f, e)); _col = label.color; }
@@ -225,17 +251,18 @@ namespace RocketWorld
                 label.color = _col;
             }
 
-            // yellow streaks: start once the block is complete, sweep left to right, vanish for 1 s, repeat
-            if (hov && _t >= 1f) _loop += dt; else _loop = 0f;
+            // yellow streaks on the top and bottom edges: start once the block is complete, sweep left to right, vanish for 1 s, repeat
             bool show = hov && _t >= 1f;
+            if (show) _loop += dt; else _loop = 0f;
             float c = _loop % (StreakTravel + StreakGap);
             if (show && c < StreakTravel)
             {
-                float u = c / StreakTravel;
-                float x = Mathf.Lerp(0.10f, 0.92f, Smooth(u)) * W;
-                float a = Mathf.Clamp01(u / 0.12f) * Mathf.Clamp01((1f - u) / 0.12f);
-                noodleTop.anchoredPosition = new Vector2(x, 22.5f);                // above the block's top edge
-                noodleBottom.anchoredPosition = new Vector2(x, -(H + 26f));        // below the block's bottom edge
+                float u = Smooth(c / StreakTravel);
+                float a = Mathf.Clamp01(c / StreakTravel / 0.12f) * Mathf.Clamp01((1f - c / StreakTravel) / 0.12f);
+                float xt = Mathf.Lerp(TopLen * 0.5f + 10f, W - TopLen * 0.5f - 14f, u);
+                float xb = Mathf.Lerp(BotLen * 0.5f - 6f, W - BotLen * 0.5f - 22f, u);   // the lower one trails a little, as in the reference
+                noodleTop.anchoredPosition = new Vector2(xt, (BlockH - H) * 0.5f - 2f);             // on the block's top edge
+                noodleBottom.anchoredPosition = new Vector2(xb, -(H + (BlockH - H) * 0.5f) + 2f);   // on the block's bottom edge
                 SetAlpha(noodleTopImg, a); SetAlpha(noodleBottomImg, a);
             }
             else { SetAlpha(noodleTopImg, 0f); SetAlpha(noodleBottomImg, 0f); }
