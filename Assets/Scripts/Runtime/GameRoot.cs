@@ -48,13 +48,25 @@ namespace RocketWorld
             gameObject.AddComponent<CarSimLoop>().Init(carCtl, ball);
 
             BuildCamera();
-            BeckwithArena.Create(cam);
             gameObject.AddComponent<MainMenu>();
 
-            // start: on the ground at the origin facing +Z, ball 8 m ahead
+            // Start the simulation before loading optional arena/sky assets. A visual asset
+            // failure must never leave the car unplaced or disable the controls.
             Physics.SyncTransforms();
             carCtl.PlaceDirect(new Vector3(0f, 0.34f + 0.12f, 0f), Quaternion.Euler(0f, 125f, 0f));
             ball.Summon();
+
+            // The Beckwith field is added after the car is playable. If an arena asset is
+            // missing/corrupt, report it without aborting the game loop or touch controls.
+            try
+            {
+                BeckwithArena.Create(cam);
+                Physics.SyncTransforms();
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError("[RocketWorld] Beckwith arena could not be loaded; car controls remain active. " + ex);
+            }
         }
 
         void BuildEnvironment()

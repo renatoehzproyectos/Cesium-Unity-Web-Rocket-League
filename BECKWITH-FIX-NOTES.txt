@@ -1,0 +1,14 @@
+BECKWITH FIELD STARTUP FIX
+
+Changes:
+- The animated sky shader is also stored under Assets/Resources/Shaders so it can be loaded
+  explicitly in WebGL builds and is less likely to be stripped.
+- BeckwithArena tries Resources.Load<Shader> before Shader.Find.
+- Missing sky resources now produce a warning and use the existing fallback sky instead of
+  throwing an exception that aborts GameRoot.Awake.
+- The car is placed and the ball is summoned before optional arena assets are loaded.
+- Arena loading is guarded; a broken visual/arena asset no longer prevents gameplay startup.
+
+This fixes the startup-order failure shown in the supplied console screenshot. It does not
+replace an actual Unity WebGL build/test. If touch input still fails after this fix, capture
+the new console output and we can isolate the input backend separately.

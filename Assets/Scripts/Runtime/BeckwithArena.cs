@@ -131,11 +131,28 @@ namespace RocketWorld
         private void BuildSky(Camera camera)
         {
             if (camera == null) throw new ArgumentNullException(nameof(camera));
+            // Load the shader through Resources first so WebGL builds do not strip it.
+            // Shader.Find is retained as a fallback for editor/development builds.
             TextAsset asset = Resources.Load<TextAsset>("Sky/sky_domes");
             Texture2D clouds = Resources.Load<Texture2D>("Sky/Noise_Smoke_03_Pack");
-            Shader shader = Shader.Find("RocketWorld/Beckwith Animated Sky");
-            if (asset == null || clouds == null || shader == null)
-                throw new InvalidOperationException("Missing Beckwith sky assets or RocketWorld/Beckwith Animated Sky shader.");
+            Shader shader = Resources.Load<Shader>("Shaders/BeckwithAnimatedSky");
+            if (shader == null) shader = Shader.Find("RocketWorld/Beckwith Animated Sky");
+
+            if (asset == null)
+            {
+                Debug.LogWarning("[RocketWorld] Beckwith sky_domes.bytes is missing. Keeping the fallback sky; gameplay will continue.");
+                return;
+            }
+            if (clouds == null)
+            {
+                Debug.LogWarning("[RocketWorld] Beckwith cloud noise texture is missing. Keeping the fallback sky; gameplay will continue.");
+                return;
+            }
+            if (shader == null)
+            {
+                Debug.LogWarning("[RocketWorld] Beckwith animated sky shader was not included in this build. Keeping the fallback sky; gameplay will continue.");
+                return;
+            }
 
             clouds.wrapMode = TextureWrapMode.Repeat;
             clouds.filterMode = FilterMode.Bilinear;
