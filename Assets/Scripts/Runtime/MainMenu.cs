@@ -27,7 +27,7 @@ namespace RocketWorld
         static readonly string[] Labels = { "PLAY", "GARAGE", "TRAINING", "SHOP", "ROCKET PASS" };
         static readonly float[] CenterY = { 270f, 332.5f, 395f, 457.5f, 520f };   // vertical centre of each row, from the top
         const float TextLeft = 32f;                                               // text starts at x = 52 in the reference
-        const int FontSize = 40;
+        const int FontSize = 43;                                                  // Garage Display caps are ~0.69 em tall: 43 -> ~30 px caps as in the reference
         const float BlockH = 65f;                                                 // orange block height (298 x 65 in the reference)
         const float StreakThickness = 3.5f;                                        // the thin yellow lines on the block's top / bottom edges
         const float TopStreakLen = 64f, BottomStreakLen = 72f;                      // measured on the reference (about 0.215 / 0.24 of the block)
@@ -76,7 +76,7 @@ namespace RocketWorld
             scaler.matchWidthOrHeight = 1f;                                       // scale = screen height / 756
             cgo.AddComponent<GraphicRaycaster>();
 
-            var font = UiFont.Get();
+            var font = GameFont.Get();
             var orange = MakeSprite("UI/menu_highlight_selected");
             var streak = MakeStreakSprite();
             Hovered = -1;
