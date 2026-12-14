@@ -5,8 +5,7 @@ using UnityEngine.Rendering.Universal;
 namespace RocketWorld
 {
     /// <summary>
-    /// Builds the whole scene from code at startup: an infinite baseplate, the Fennec (RocketSim physics) with a chase camera,
-    /// and the ball in front of it. Nothing else.
+    /// Builds the scene from code at startup: the playable Beckwith field, Fennec (RocketSim physics), chase camera and ball.
     /// </summary>
     public class GameRoot : MonoBehaviour
     {
@@ -31,7 +30,8 @@ namespace RocketWorld
             Application.runInBackground = false;
 
             BuildEnvironment();
-            var baseplate = InfiniteBaseplate.Create(null);
+            // Beckwith Park: load only the playable grass, RocketSim field collision hulls and animated sky.
+            // Stadium stands/buildings/decorative meshes are deliberately excluded.
 
             // car
             var go = new GameObject("Car");
@@ -39,7 +39,7 @@ namespace RocketWorld
             carCtl = go.AddComponent<RocketCar>();                       // builds Rigidbody + hitbox collider + vehicle model in Awake
             carCtl.input = input;
             carCtl.visual = CarVisual.Build(go.transform, new Color(0.15f, 0.45f, 0.95f), -0.3406f);   // Octane rest height: CoM 17 uu above the ground
-            baseplate.target = go.transform;
+
 
             // ball
             ball = gameObject.AddComponent<RocketBall>();
@@ -48,6 +48,7 @@ namespace RocketWorld
             gameObject.AddComponent<CarSimLoop>().Init(carCtl, ball);
 
             BuildCamera();
+            BeckwithArena.Create(cam);
             gameObject.AddComponent<MainMenu>();
 
             // start: on the ground at the origin facing +Z, ball 8 m ahead
@@ -95,7 +96,7 @@ namespace RocketWorld
             cam = go.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.Skybox;
             cam.nearClipPlane = 0.4f;
-            cam.farClipPlane = 15000f;
+            cam.farClipPlane = 22000f;
             cam.fieldOfView = 72f;
             cam.allowHDR = true;
             cam.allowMSAA = true;
