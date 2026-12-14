@@ -73,23 +73,43 @@ namespace RocketWorld
 
         private Material CreateFieldMaterial()
         {
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-            if (shader == null) shader = Shader.Find("Standard");
-            if (shader == null) throw new InvalidOperationException("No supported lit shader found for Beckwith grass.");
+            // Load the RocketGym source textures. The previous build used a procedurally
+            // generated green bitmap here, which discarded the actual field markings.
+            Shader shader = Resources.Load<Shader>("Shaders/BeckwithField");
+            if (shader == null) shader = Shader.Find("RocketWorld/Beckwith Original Field");
+            if (shader == null) throw new InvalidOperationException("Missing RocketWorld/Beckwith Original Field shader.");
 
-            var material = new Material(shader) { name = "Beckwith Park grass" };
-            Texture2D albedo = Resources.Load<Texture2D>("Arena/field_albedo");
-            if (albedo == null) throw new InvalidOperationException("Missing Resources/Arena/field_albedo.png");
-            albedo.wrapMode = TextureWrapMode.Clamp;
-            albedo.filterMode = FilterMode.Trilinear;
-            albedo.anisoLevel = 8;
-            if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", albedo);
-            else if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", albedo);
-            if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", Color.white);
-            if (material.HasProperty("_Color")) material.SetColor("_Color", Color.white);
-            if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", 0.12f);
-            if (material.HasProperty("_Metallic")) material.SetFloat("_Metallic", 0f);
+            Texture2D fieldSkin = Resources.Load<Texture2D>("Arena/FieldSkin_Park");
+            Texture2D grassMask = Resources.Load<Texture2D>("Arena/Park_GrassMask");
+            Texture2D fieldPattern = Resources.Load<Texture2D>("Arena/FieldGrassPattern");
+            Texture2D dirt = Resources.Load<Texture2D>("Arena/RockyDirt_D");
+            Texture2D noise = Resources.Load<Texture2D>("Arena/Noise_Generic_02_Pack");
+            if (fieldSkin == null || grassMask == null || fieldPattern == null || dirt == null || noise == null)
+                throw new InvalidOperationException("One or more original RocketGym field textures are missing from Resources/Arena.");
+
+            ConfigureTexture(fieldSkin, TextureWrapMode.Clamp, FilterMode.Trilinear, 8);
+            ConfigureTexture(grassMask, TextureWrapMode.Clamp, FilterMode.Trilinear, 8);
+            ConfigureTexture(fieldPattern, TextureWrapMode.Clamp, FilterMode.Trilinear, 8);
+            ConfigureTexture(dirt, TextureWrapMode.Repeat, FilterMode.Trilinear, 8);
+            ConfigureTexture(noise, TextureWrapMode.Repeat, FilterMode.Trilinear, 4);
+
+            var material = new Material(shader) { name = "Beckwith Park - RocketGym source field textures" };
+            material.SetTexture("_FieldSkin", fieldSkin);
+            material.SetTexture("_GrassMask", grassMask);
+            material.SetTexture("_FieldPattern", fieldPattern);
+            material.SetTexture("_DirtTex", dirt);
+            material.SetTexture("_NoiseTex", noise);
+            material.SetColor("_FieldTint", Color.white);
+            material.SetFloat("_DetailStrength", 0.22f);
+            material.SetFloat("_WearStrength", 0.55f);
             return material;
+        }
+
+        private static void ConfigureTexture(Texture2D texture, TextureWrapMode wrap, FilterMode filter, int aniso)
+        {
+            texture.wrapMode = wrap;
+            texture.filterMode = filter;
+            texture.anisoLevel = aniso;
         }
 
         private void BuildCollision()

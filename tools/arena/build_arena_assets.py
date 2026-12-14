@@ -1,6 +1,6 @@
 import json, os, struct, shutil, sys
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 UU=.02
 
 def packi(*v): return struct.pack('<%di'%len(v),*v)
@@ -45,24 +45,36 @@ def floor(rg,out):
  write(os.path.join(out,'Resources/Arena/arena_floor.bytes'),[b'AFLR',packi(len(u),len(idx)),f32(u),f32(uv),i32(idx)])
  return X0,X1,Y0,Y1
 
-def noise(shape,cells,rng):
- h,w=shape; small=rng.random((cells[0]+1,cells[1]+1)).astype(np.float32)
- return np.asarray(Image.fromarray((small*255).astype(np.uint8)).resize((w,h),Image.BICUBIC),dtype=np.float32)/255
-
-def albedo(rg,out,rect):
- X0,X1,Y0,Y1=rect; W,H=1024,1536; rng=np.random.default_rng(7)
- ys=Y0+(np.arange(W)+.5)/W*(Y1-Y0); xs=X0+(np.arange(H)+.5)/H*(X1-X0); U,V=np.meshgrid(ys,xs)
- lo=noise((H,W),(6,9),rng); mid=noise((H,W),(24,36),rng); fine=noise((H,W),(96,144),rng)
- ca=np.array([74,106,44],np.float32); cb=np.array([98,124,52],np.float32); t=np.clip(.15+.7*lo+.25*(mid-.5),0,1)[...,None]
- col=ca*(1-t)+cb*t; stripe=.5+.5*np.sin(2*np.pi*V/1280); col*= (.96+.08*stripe)[...,None]; col*= (.93+.14*fine)[...,None]
- maskpath=os.path.join(rg,'public/map/assets/original/FieldSkin_Park__Park_GrassMask_Low_M.png')
- mask=np.asarray(Image.open(maskpath).convert('L'),dtype=np.float32)/255
- mu=np.clip((V/12300+.5)*511,0,511); mv=np.clip((U/12300+.5)*511,0,511)
- m=np.asarray(Image.fromarray((mask*255).astype(np.uint8)).resize((2048,2048),Image.BICUBIC),dtype=np.float32)/255
- sample=m[(mv/511*2047).astype(int),(mu/511*2047).astype(int)]; wear=np.clip((1-sample)*1.6,0,1); wear=np.clip(wear*(.55+.9*mid),0,1)**1.3
- dirt=np.array([102,84,58],np.float32)*(.85+.3*fine)[...,None]; col=col*(1-.8*wear[...,None])+dirt*(.8*wear[...,None])
- img=Image.fromarray(np.clip(col,0,255).astype(np.uint8),'RGB').transpose(Image.Transpose.FLIP_TOP_BOTTOM)
- p=os.path.join(out,'Resources/Arena/field_albedo.png'); os.makedirs(os.path.dirname(p),exist_ok=True); img.save(p,optimize=True); print('wrote',p,os.path.getsize(p))
+def source_field_textures(rg,out):
+ # FieldSkin and grass mask are original RocketGym source textures. Their alpha/mask
+ # information is preserved; mirror-addressing reconstructs the symmetric pitch atlas.
+ src=os.path.join(rg,'public/map/assets/original')
+ dst=os.path.join(out,'Resources/Arena')
+ os.makedirs(dst,exist_ok=True)
+ pairs=[
+  ('FieldSkin_Park__FieldSkin_Park_1x1.png','FieldSkin_Park.png'),
+  ('FieldSkin_Park__Park_GrassMask_Low_M.png','Park_GrassMask.png'),
+  ('CS_FieldAssets01__Texture__CS_FieldGrassPattern_D.png','FieldGrassPattern.png'),
+  ('Terrain_Textures__RockyDirt_D.png','RockyDirt_D.png'),
+  ('FX_Textures__Noise__Noise_Generic_02_Pack.png','Noise_Generic_02_Pack.png'),
+ ]
+ for filename,target in pairs:
+  path=os.path.join(src,filename)
+  if not os.path.isfile(path): raise FileNotFoundError('Missing RocketGym source field texture: '+path)
+  if target in ('FieldSkin_Park.png','Park_GrassMask.png','FieldGrassPattern.png'):
+   im=Image.open(path).convert('RGBA')
+   w,h=im.size
+   atlas=Image.new('RGBA',(w*2,h*2))
+   atlas.paste(im,(0,0))
+   atlas.paste(ImageOps.mirror(im),(w,0))
+   atlas.paste(ImageOps.flip(im),(0,h))
+   atlas.paste(ImageOps.flip(ImageOps.mirror(im)),(w,h))
+   # Beckwith playable pitch aspect ratio: 76.12 x 115.2 metres.
+   im=atlas.resize((2048,1365),Image.Resampling.LANCZOS)
+   im.save(os.path.join(dst,target),optimize=True)
+  else:
+   shutil.copy2(path,os.path.join(dst,target))
+  print('wrote source texture',os.path.join(dst,target))
 
 def sky(rg,out):
  d=json.load(open(os.path.join(rg,'public/map/assets/original/source-sky-geometry.json'))); blobs=[b'ASKY',packi(len(d['meshes']))]
@@ -79,4 +91,4 @@ def sky(rg,out):
  src=os.path.join(rg,'public/map/assets/original/FX_Textures__Noise__Noise_Smoke_03_Pack.png'); dst=os.path.join(out,'Resources/Sky/Noise_Smoke_03_Pack.png'); os.makedirs(os.path.dirname(dst),exist_ok=True); shutil.copy2(src,dst)
 
 if __name__=='__main__':
- rg,out=sys.argv[1:3]; collision(rg,out); rect=floor(rg,out); albedo(rg,out,rect); sky(rg,out)
+ rg,out=sys.argv[1:3]; collision(rg,out); floor(rg,out); source_field_textures(rg,out); sky(rg,out)
