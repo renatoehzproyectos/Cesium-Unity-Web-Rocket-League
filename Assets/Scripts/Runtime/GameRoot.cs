@@ -5,7 +5,8 @@ using UnityEngine.Rendering.Universal;
 namespace RocketWorld
 {
     /// <summary>
-    /// Builds the scene from code at startup: the playable Beckwith field, Fennec (RocketSim physics), chase camera and ball.
+    /// Builds the whole scene from code at startup: the pitch of Beckwith Park with its collisions and animated clouds, the Fennec (RocketSim physics) with a chase camera,
+    /// and the ball in front of it. Nothing else.
     /// </summary>
     public class GameRoot : MonoBehaviour
     {
@@ -30,8 +31,7 @@ namespace RocketWorld
             Application.runInBackground = false;
 
             BuildEnvironment();
-            // Beckwith Park: load only the playable grass, RocketSim field collision hulls and animated sky.
-            // Stadium stands/buildings/decorative meshes are deliberately excluded.
+            Arena.Create();                                              // the pitch + its collisions (no endless floor any more)
 
             // car
             var go = new GameObject("Car");
@@ -39,7 +39,6 @@ namespace RocketWorld
             carCtl = go.AddComponent<RocketCar>();                       // builds Rigidbody + hitbox collider + vehicle model in Awake
             carCtl.input = input;
             carCtl.visual = CarVisual.Build(go.transform, new Color(0.15f, 0.45f, 0.95f), -0.3406f);   // Octane rest height: CoM 17 uu above the ground
-
 
             // ball
             ball = gameObject.AddComponent<RocketBall>();
@@ -50,23 +49,10 @@ namespace RocketWorld
             BuildCamera();
             gameObject.AddComponent<MainMenu>();
 
-            // Start the simulation before loading optional arena/sky assets. A visual asset
-            // failure must never leave the car unplaced or disable the controls.
+            // start: on the ground at the origin facing +Z, ball 8 m ahead
             Physics.SyncTransforms();
             carCtl.PlaceDirect(new Vector3(0f, 0.34f + 0.12f, 0f), Quaternion.Euler(0f, 125f, 0f));
             ball.Summon();
-
-            // The Beckwith field is added after the car is playable. If an arena asset is
-            // missing/corrupt, report it without aborting the game loop or touch controls.
-            try
-            {
-                BeckwithArena.Create(cam);
-                Physics.SyncTransforms();
-            }
-            catch (System.Exception ex)
-            {
-                Debug.LogError("[RocketWorld] Beckwith arena could not be loaded; car controls remain active. " + ex);
-            }
         }
 
         void BuildEnvironment()
@@ -106,9 +92,10 @@ namespace RocketWorld
 
             var go = new GameObject("Main Camera") { tag = "MainCamera" };
             cam = go.AddComponent<Camera>();
-            cam.clearFlags = CameraClearFlags.Skybox;
+            cam.clearFlags = CameraClearFlags.SolidColor;                  // the animated sky domes replace the camera skybox (which would paint over them)
+            cam.backgroundColor = new Color(0.20f, 0.36f, 0.62f);
             cam.nearClipPlane = 0.4f;
-            cam.farClipPlane = 22000f;
+            cam.farClipPlane = 15000f;
             cam.fieldOfView = 72f;
             cam.allowHDR = true;
             cam.allowMSAA = true;
@@ -120,6 +107,7 @@ namespace RocketWorld
             go.AddComponent<AudioListener>();
             go.AddComponent<ChaseCamera>().car = carCtl;
             PostFx.Create(lowEnd);
+            SkyDomes.Create(go.transform);
         }
     }
 }

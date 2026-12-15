@@ -29,6 +29,7 @@ namespace RocketWorld.Editor
             EnsureParticleMaterial("Assets/Resources/Materials/ParticleAdd.mat", true);      // ball touch sparks
             EnsureParticleMaterial("Assets/Resources/Materials/ParticleAlpha.mat", false);   // boost trail
             EnsureLitMaterials();
+            EnsureArenaMaterials();
             EnsureSkyMaterial("Assets/Resources/Materials/Sky.mat");
             EnsurePostProcessing();
             RemoveEdgeBlur();
@@ -232,6 +233,44 @@ namespace RocketWorld.Editor
             }
         }
 
+        /// <summary>Materials of the arena: faint glass for the walls / ramps / ceiling, and the two animated sky domes.</summary>
+        static void EnsureArenaMaterials()
+        {
+            var gl = GetOrCreate("Assets/Resources/Materials/ArenaGlass.mat", "Universal Render Pipeline/Lit");
+            if (gl != null)
+            {
+                Col(gl, "_BaseColor", new Color(0.72f, 0.88f, 1f, 0.07f));
+                Fl(gl, "_Surface", 1f); Fl(gl, "_Blend", 0f);
+                Fl(gl, "_SrcBlend", 5f); Fl(gl, "_DstBlend", 10f); Fl(gl, "_SrcBlendAlpha", 1f); Fl(gl, "_DstBlendAlpha", 10f);
+                Fl(gl, "_ZWrite", 0f); Fl(gl, "_Cull", 0f); Fl(gl, "_Smoothness", 0.9f); Fl(gl, "_Metallic", 0f);
+                Kw(gl, "_SURFACE_TYPE_TRANSPARENT", true);
+                gl.SetOverrideTag("RenderType", "Transparent");
+                gl.SetShaderPassEnabled("ShadowCaster", false);
+                gl.renderQueue = 3000;
+                gl.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                EditorUtility.SetDirty(gl);
+            }
+
+            const string shaderPath = "Assets/Shaders/SkyDome.shader";
+            var sh = AssetDatabase.LoadAssetAtPath<Shader>(shaderPath);
+            if (sh == null) { AssetDatabase.ImportAsset(shaderPath); sh = AssetDatabase.LoadAssetAtPath<Shader>(shaderPath); }
+            if (sh == null) { Debug.LogWarning("[RocketWorld] SkyDome shader not found at " + shaderPath); return; }
+            SkyMaterial("Assets/Resources/Materials/SkyPark.mat", sh, 0f, new Vector4(0.02895f, 0.14937f, 0.34916f, 1f));
+            SkyMaterial("Assets/Resources/Materials/SkyCloudy.mat", sh, 1f, new Vector4(0f, 0.03419f, 0.11049f, 1f));
+        }
+
+        static void SkyMaterial(string path, Shader sh, float variant, Vector4 upperSky)
+        {
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null) { m = new Material(sh); AssetDatabase.CreateAsset(m, path); }
+            else if (m.shader != sh) m.shader = sh;
+            m.SetFloat("_Variant", variant);
+            m.SetVector("_CB57", new Vector4(0f, 0f, 0f, 1f));
+            m.SetVector("_CB58", upperSky);
+            m.renderQueue = 1000 + (int)variant;
+            EditorUtility.SetDirty(m);
+        }
+
         /// <summary>Physically based procedural sky (Rayleigh / Mie scattering, high quality sun disc).</summary>
         static void EnsureSkyMaterial(string path)
         {
@@ -330,6 +369,27 @@ namespace RocketWorld.Editor
             ti.alphaIsTransparency = true;
             ti.maxTextureSize = 2048;
             ti.textureCompression = TextureImporterCompression.Uncompressed;
+        }
+    }
+
+    /// <summary>Import settings for the baked pitch texture and the cloud noise texture.</summary>
+    public class ArenaTextureImporter : AssetPostprocessor
+    {
+        void OnPreprocessTexture()
+        {
+            bool field = assetPath == "Assets/Resources/Arena/field_albedo.png";
+            bool noise = assetPath == "Assets/Resources/Sky/Noise_Smoke_03_Pack.png";
+            if (!field && !noise) return;
+            var ti = (TextureImporter)assetImporter;
+            ti.textureType = TextureImporterType.Default;
+            ti.sRGBTexture = true;
+            ti.npotScale = TextureImporterNPOTScale.None;
+            ti.mipmapEnabled = true;
+            ti.anisoLevel = field ? 8 : 1;
+            ti.filterMode = FilterMode.Trilinear;
+            ti.wrapMode = field ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
+            ti.maxTextureSize = 2048;
+            ti.isReadable = false;
         }
     }
 }

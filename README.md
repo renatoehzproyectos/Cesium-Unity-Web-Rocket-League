@@ -2,7 +2,7 @@
 
 Unity 6 / URP project that contains only:
 
-- an infinite grey baseplate,
+- the playing field of the RocketGym map (Beckwith Park): the grass pitch, the full RocketSim soccar collisions (floor, walls, ceiling, corners, goals, ramps) and the original animated clouds; nothing else of the stadium,
 - the Fennec with the full RocketSim physics (drive, boost, jump / flips, air roll, handbrake, auto-flip, Hyper Boost),
 - the RocketGym ball (Ball_DefaultBall00: diffuse + normal maps, pulsing cyan glow), placed 8 m in front of the car,
 - a physically based look: procedural sky, soft cascaded shadows, SSAO, HDR + ACES tone mapping, bloom, clear-coat car paint and a concrete floor with normal / smoothness maps.
@@ -26,3 +26,7 @@ On phones / tablets the touch controls appear automatically: a floating joystick
 | Hyper Boost (+500 %) | H | D-pad up |
 
 Physics core: `Assets/Scripts/Sim` (port of RocketSim, see `LICENSE-RocketSim.txt`).
+
+## Arena assets
+`Assets/Resources/Arena` and `Assets/Resources/Sky` are generated from a RocketGym checkout:
+`python3 tools/arena/build_arena_assets.py /path/to/RocketGym Assets`
