@@ -12,7 +12,7 @@ namespace RocketWorld
     public class Arena : MonoBehaviour
     {
         /// <summary>Draw the arena walls / ramps / ceiling as a very faint glass tint (the real walls are see-through).</summary>
-        public static bool ShowGlass = true;
+        public static bool ShowGlass = false;
 
         const float HalfWidth = 81.92f;       // side walls: 4096 uu
         const float Ceiling = 40.96f;         // 2048 uu
@@ -33,6 +33,7 @@ namespace RocketWorld
             BuildCollisionMeshes(glass);
             BuildFloor();
             if (glass != null) BuildGlassPlanes(glass);
+            Debug.Log("[RocketWorld] Arena built: " + GetComponentsInChildren<MeshCollider>().Length + " mesh colliders, " + GetComponentsInChildren<BoxCollider>().Length + " box colliders, " + GetComponentsInChildren<MeshRenderer>().Length + " renderers.");
         }
 
         // ------------------------------------------------------------------------------------------------ colliders
@@ -127,6 +128,15 @@ namespace RocketWorld
             var mat = baseMat != null ? new Material(baseMat) : new Material(Shader.Find("Universal Render Pipeline/Lit"));
             var albedo = Resources.Load<Texture2D>("Arena/field_albedo");
             if (albedo != null) { albedo.wrapMode = TextureWrapMode.Clamp; albedo.anisoLevel = 8; mat.SetTexture("_BaseMap", albedo); }
+            else
+            {
+                Debug.LogWarning("[RocketWorld] field_albedo texture missing: using a flat grass colour.");
+                var flat = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+                var fp = new Color32[16];
+                for (int i = 0; i < 16; i++) fp[i] = new Color32(84, 112, 50, 255);
+                flat.SetPixels32(fp); flat.Apply(false, true);
+                mat.SetTexture("_BaseMap", flat);
+            }
             mat.SetColor("_BaseColor", Color.white);
 
             // matte grass: smoothness 0.12, no metal (the keyword is on, so a map must be bound; the default white would make it chrome)

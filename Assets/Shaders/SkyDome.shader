@@ -20,7 +20,7 @@ Shader "RocketWorld/SkyDome"
         {
             Name "SkyDome"
             ZWrite Off
-            ZTest LEqual
+            ZTest Always
             Cull Back
 
             HLSLPROGRAM
@@ -42,14 +42,7 @@ Shader "RocketWorld/SkyDome"
             Varyings vert(Attributes IN)
             {
                 Varyings o;
-                float4 clip = TransformObjectToHClip(IN.positionOS.xyz);
-                // pin the dome to the far plane: it is a backdrop at infinity
-                #if UNITY_REVERSED_Z
-                    clip.z = 0;
-                #else
-                    clip.z = clip.w;
-                #endif
-                o.positionCS = clip;
+                o.positionCS = TransformObjectToHClip(IN.positionOS.xyz);
                 o.uv = IN.uv;
                 o.alpha = IN.uv2.x;
                 return o;

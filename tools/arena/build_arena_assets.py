@@ -125,7 +125,7 @@ def sky(rg, out):
     for m in d['meshes']:
         kind = 1 if m['material'].startswith('Sky_PartlyCloudy') else 0
         p = np.asarray(m['position'], dtype=np.float64).reshape(-1, 3)             # RocketGym world metres: x_t = x/100, y_t = up, z_t = y/100
-        u = np.stack([p[:, 2], p[:, 1], p[:, 0]], axis=-1) * 0.2                     # Unity metres, domes scaled down (direction-only sky)
+        u = np.stack([p[:, 2], p[:, 1], p[:, 0]], axis=-1) * 0.04                    # Unity metres, domes scaled down (direction-only sky, well inside the far plane)
         uv = np.asarray(m['uv'], dtype=np.float64).reshape(-1, 2)
         al = np.asarray(m['sourceAlpha'], dtype=np.float64).reshape(-1)
         tri = u.reshape(-1, 3, 3)

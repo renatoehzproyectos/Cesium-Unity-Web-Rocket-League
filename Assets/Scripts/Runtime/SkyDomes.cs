@@ -56,6 +56,7 @@ namespace RocketWorld
                     mr.sharedMaterial = mat;
                     mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; mr.receiveShadows = false;
                     _domes.Add(new Dome { mat = mat, cloudy = kind == 1 });
+                    Debug.Log("[RocketWorld] Sky dome " + mesh.name + ": " + vc + " vertices, shader " + mat.shader.name + ", noise " + (noise != null));
                 }
             }
         }

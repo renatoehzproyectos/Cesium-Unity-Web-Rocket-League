@@ -53,6 +53,7 @@ namespace RocketWorld
             Physics.SyncTransforms();
             carCtl.PlaceDirect(new Vector3(0f, 0.34f + 0.12f, 0f), Quaternion.Euler(0f, 125f, 0f));
             ball.Summon();
+            Debug.Log("[RocketWorld] start: car at " + carCtl.transform.position + ", camera at " + cam.transform.position + ", phase " + carCtl.CurrentPhase);
         }
 
         void BuildEnvironment()
@@ -95,7 +96,7 @@ namespace RocketWorld
             cam.clearFlags = CameraClearFlags.SolidColor;                  // the animated sky domes replace the camera skybox (which would paint over them)
             cam.backgroundColor = new Color(0.20f, 0.36f, 0.62f);
             cam.nearClipPlane = 0.4f;
-            cam.farClipPlane = 15000f;
+            cam.farClipPlane = 4000f;
             cam.fieldOfView = 72f;
             cam.allowHDR = true;
             cam.allowMSAA = true;

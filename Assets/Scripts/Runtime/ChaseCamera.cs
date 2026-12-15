@@ -62,7 +62,7 @@ namespace RocketWorld
             if (!_ready) { pos = want; _lookOffset = tgt - carPos; _ready = true; }
             pos = Vector3.Lerp(pos, want, Blend(6.5f, dt));
             _lookOffset = Vector3.Lerp(_lookOffset, tgt - carPos, Blend(12f, dt));
-            if (Physics.Raycast(pos + Vector3.up * 50f, Vector3.down, out var gh, 60f, PhysicsSetup.TerrainMask, QueryTriggerInteraction.Ignore) && pos.y < gh.point.y + 0.8f)
+            if (Physics.Raycast(pos + Vector3.up * 3f, Vector3.down, out var gh, 6f, PhysicsSetup.TerrainMask, QueryTriggerInteraction.Ignore) && pos.y < gh.point.y + 0.8f)
                 pos.y = gh.point.y + 0.8f;
 
             transform.SetPositionAndRotation(pos, Quaternion.LookRotation((carPos + _lookOffset) - pos, Vector3.up));
