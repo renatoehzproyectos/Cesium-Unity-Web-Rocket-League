@@ -17,6 +17,8 @@ namespace RocketWorld
         const float HalfWidth = 81.92f;       // side walls: 4096 uu
         const float Ceiling = 40.96f;         // 2048 uu
         const float Big = 1000f;
+        /// <summary>Multiplier on the baked pitch colours (the original shader is unlit; here the sun lights it too).</summary>
+        const float PitchBrightness = 0.62f;
 
         public static Arena Create()
         {
@@ -32,6 +34,7 @@ namespace RocketWorld
             var glass = ShowGlass ? Resources.Load<Material>("Materials/ArenaGlass") : null;
             BuildCollisionMeshes(glass);
             BuildFloor();
+            BuildStructures();
             if (glass != null) BuildGlassPlanes(glass);
             Debug.Log("[RocketWorld] Arena built: " + GetComponentsInChildren<MeshCollider>().Length + " mesh colliders, " + GetComponentsInChildren<BoxCollider>().Length + " box colliders, " + GetComponentsInChildren<MeshRenderer>().Length + " renderers.");
         }
@@ -137,7 +140,7 @@ namespace RocketWorld
                 flat.SetPixels32(fp); flat.Apply(false, true);
                 mat.SetTexture("_BaseMap", flat);
             }
-            mat.SetColor("_BaseColor", Color.white);
+            mat.SetColor("_BaseColor", new Color(PitchBrightness, PitchBrightness, PitchBrightness, 1f));   // the baked colours are display colours: Lit adds sun + ambient on top
 
             // matte grass: smoothness 0.12, no metal (the keyword is on, so a map must be bound; the default white would make it chrome)
             var ms = new Texture2D(4, 4, TextureFormat.RGBA32, false, true) { wrapMode = TextureWrapMode.Repeat };
@@ -213,6 +216,122 @@ namespace RocketWorld
             float sum = 0f, amp = 0.5f, norm = 0f; int f = baseFreq;
             for (int o = 0; o < octaves; o++) { sum += Noise(u, v, f, seed + o * 7) * amp; norm += amp; amp *= 0.5f; f *= 2; }
             return sum / norm;
+        }
+
+        // ------------------------------------------------------------------------------------------------ arena shell
+
+        enum Cls { Frame, GlowBlue, GlowOrange, GlassBlue, GlassOrange, Grate, AdDark, AdStrip, BoostLarge, BoostSmall, Net, Metal }
+
+        /// <summary>
+        /// The arena shell of the original map (side frames and trim, goals, glass, nets, ad boards, boost pads), no scenery.
+        /// Geometry comes from arena_structures.bytes (tools/arena/build_structures.py); looks are simplified PBR materials.
+        /// </summary>
+        void BuildStructures()
+        {
+            var ta = Resources.Load<TextAsset>("Arena/arena_structures");
+            if (ta == null) { Debug.LogWarning("[RocketWorld] arena_structures.bytes missing: no frames / goals / boost pads."); return; }
+            var root = new GameObject("Structures"); root.transform.SetParent(transform, false);
+            int total = 0;
+            using (var r = new BinaryReader(new MemoryStream(ta.bytes)))
+            {
+                r.ReadInt32();                                          // 'ASTR'
+                int count = r.ReadInt32();
+                for (int k = 0; k < count; k++)
+                {
+                    var cls = (Cls)r.ReadInt32();
+                    int vc = r.ReadInt32(), tc = r.ReadInt32();
+                    var v = new Vector3[vc]; var n = new Vector3[vc]; var uv = new Vector2[vc]; var t = new int[tc * 3];
+                    for (int i = 0; i < vc; i++) v[i] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                    for (int i = 0; i < vc; i++) n[i] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                    for (int i = 0; i < vc; i++) uv[i] = new Vector2(r.ReadSingle(), r.ReadSingle());
+                    for (int i = 0; i < t.Length; i++) t[i] = r.ReadInt32();
+                    var mesh = new Mesh { name = "Arena_" + cls };
+                    if (vc > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                    mesh.vertices = v; mesh.normals = n; mesh.uv = uv; mesh.triangles = t;
+                    mesh.RecalculateBounds();
+                    var go = new GameObject(mesh.name);
+                    go.transform.SetParent(root.transform, false);
+                    go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                    var mr = go.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = MakeStructureMaterial(cls);
+                    bool solid = cls == Cls.Frame || cls == Cls.Metal;
+                    mr.shadowCastingMode = solid ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+                    mr.receiveShadows = solid || cls == Cls.BoostLarge || cls == Cls.BoostSmall;
+                    total += vc;
+                }
+            }
+            Debug.Log("[RocketWorld] Arena structures: " + total + " vertices.");
+        }
+
+        static Material Template(string name)
+        {
+            var m = Resources.Load<Material>("Materials/" + name);
+            return m != null ? new Material(m) : new Material(Shader.Find("Universal Render Pipeline/Lit"));
+        }
+
+        static Texture2D Tex(string name, bool clamp = true)
+        {
+            var t = Resources.Load<Texture2D>("Arena/" + name);
+            if (t != null) t.wrapMode = clamp ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
+            return t;
+        }
+
+        static void Emit(Material m, Color baseColor, Color emission, Texture2D map = null, Texture2D emissionMap = null)
+        {
+            m.SetColor("_BaseColor", baseColor);
+            if (map != null) m.SetTexture("_BaseMap", map);
+            m.EnableKeyword("_EMISSION");
+            m.SetColor("_EmissionColor", emission);
+            if (emissionMap != null) m.SetTexture("_EmissionMap", emissionMap);
+            m.SetFloat("_Metallic", 0f); m.SetFloat("_Smoothness", 0.5f);
+        }
+
+        static Material MakeStructureMaterial(Cls cls)
+        {
+            Material m;
+            switch (cls)
+            {
+                case Cls.Frame:                                        // satin white / light grey alloy
+                    m = Template("ArenaFrame");
+                    m.SetColor("_BaseColor", new Color(0.78f, 0.80f, 0.83f)); m.SetFloat("_Metallic", 0.35f); m.SetFloat("_Smoothness", 0.6f);
+                    break;
+                case Cls.Metal:                                        // dark posts and beams
+                    m = Template("ArenaFrame");
+                    m.SetColor("_BaseColor", new Color(0.10f, 0.10f, 0.12f)); m.SetFloat("_Metallic", 0.8f); m.SetFloat("_Smoothness", 0.5f);
+                    break;
+                case Cls.GlowBlue:                                     // team 1 trim light
+                    m = Template("ArenaEmissive"); Emit(m, new Color(0.02f, 0.03f, 0.05f), new Color(0.15f, 0.5f, 1f) * 2.4f);
+                    break;
+                case Cls.GlowOrange:                                   // team 2 trim light / goal generator
+                    m = Template("ArenaEmissive"); Emit(m, new Color(0.05f, 0.03f, 0.02f), new Color(1f, 0.42f, 0.08f) * 2.4f);
+                    break;
+                case Cls.GlassBlue:
+                    m = Template("ArenaGlass"); m.SetColor("_BaseColor", new Color(0.3f, 0.6f, 1f, 0.10f));
+                    break;
+                case Cls.GlassOrange:
+                    m = Template("ArenaGlass"); m.SetColor("_BaseColor", new Color(1f, 0.55f, 0.2f, 0.10f));
+                    break;
+                case Cls.Grate:
+                    m = Template("ArenaNet"); m.SetColor("_BaseColor", new Color(0.08f, 0.09f, 0.10f, 0.35f));
+                    break;
+                case Cls.Net:
+                    m = Template("ArenaNet"); m.SetColor("_BaseColor", new Color(0.55f, 0.58f, 0.62f, 0.22f));
+                    break;
+                case Cls.AdDark:                                       // ROCKET LEAGUE boards (backlit)
+                    m = Template("ArenaEmissive"); var ad = Tex("ad_dark"); Emit(m, Color.white, Color.white * 0.75f, ad, ad);
+                    break;
+                case Cls.AdStrip:
+                    m = Template("ArenaEmissive"); var st = Tex("ad_strip"); Emit(m, Color.white, Color.white * 0.75f, st, st);
+                    break;
+                case Cls.BoostLarge:
+                    m = Template("ArenaEmissive"); Emit(m, new Color(0.03f, 0.03f, 0.03f), Color.white * 2.0f, null, Tex("boost_large_e"));
+                    break;
+                default:                                               // BoostSmall
+                    m = Template("ArenaEmissive"); Emit(m, new Color(0.03f, 0.03f, 0.03f), Color.white * 2.0f, null, Tex("boost_small_e"));
+                    break;
+            }
+            m.name = "RW_Arena_" + cls;
+            return m;
         }
 
         // ------------------------------------------------------------------------------------------------ glass tint

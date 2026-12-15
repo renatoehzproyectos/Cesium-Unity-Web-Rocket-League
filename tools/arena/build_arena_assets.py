@@ -10,7 +10,7 @@ Converts the Beckwith Park data of a RocketGym checkout into the Unity-ready fil
 
 Unity space: x = RocketSim y, y = RocketSim z (up), z = RocketSim x; 1 Unity metre = 1 RocketSim bullet unit = 50 uu.
 
-usage: python3 tools/arena/build_arena_assets.py /path/to/RocketGym [/path/to/unity/Assets]
+usage: python3 tools/arena/build_arena_assets.py /path/to/RocketGym [/path/to/unity/Assets]   (needs numpy + Pillow; the pitch bake takes about a minute)
 """
 import json, os, struct, sys, shutil
 import numpy as np
@@ -141,9 +141,12 @@ def sky(rg, out):
 
 
 if __name__ == '__main__':
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     rg = sys.argv[1]
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../Assets')
     collision(rg, out)
     rect = floor(rg, out)
-    albedo(rg, out, rect)
+    import bake_field, build_structures
+    bake_field.main(rg, os.path.join(out, 'Resources/Arena/field_albedo.png'))       # the real field shader, evaluated from above
+    build_structures.main(rg, out)                                                  # frames, goals, nets, glass, ads, boost pads
     sky(rg, out)

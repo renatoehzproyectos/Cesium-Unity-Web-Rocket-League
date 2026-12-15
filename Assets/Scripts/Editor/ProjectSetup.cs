@@ -251,6 +251,25 @@ namespace RocketWorld.Editor
                 EditorUtility.SetDirty(gl);
             }
 
+            var fr = GetOrCreate("Assets/Resources/Materials/ArenaFrame.mat", "Universal Render Pipeline/Lit");
+            if (fr != null) { Col(fr, "_BaseColor", new Color(0.78f, 0.8f, 0.83f)); Fl(fr, "_Cull", 0f); fr.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; EditorUtility.SetDirty(fr); }
+            var em = GetOrCreate("Assets/Resources/Materials/ArenaEmissive.mat", "Universal Render Pipeline/Lit");
+            if (em != null) { Col(em, "_BaseColor", Color.white); Kw(em, "_EMISSION", true); Col(em, "_EmissionColor", Color.white); Fl(em, "_Cull", 0f); em.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; EditorUtility.SetDirty(em); }
+            var net = GetOrCreate("Assets/Resources/Materials/ArenaNet.mat", "Universal Render Pipeline/Lit");
+            if (net != null)
+            {
+                Col(net, "_BaseColor", new Color(0.3f, 0.3f, 0.3f, 0.3f));
+                Fl(net, "_Surface", 1f); Fl(net, "_Blend", 0f);
+                Fl(net, "_SrcBlend", 5f); Fl(net, "_DstBlend", 10f); Fl(net, "_SrcBlendAlpha", 1f); Fl(net, "_DstBlendAlpha", 10f);
+                Fl(net, "_ZWrite", 0f); Fl(net, "_Cull", 0f); Fl(net, "_Smoothness", 0.4f); Fl(net, "_Metallic", 0f);
+                Kw(net, "_SURFACE_TYPE_TRANSPARENT", true);
+                net.SetOverrideTag("RenderType", "Transparent");
+                net.SetShaderPassEnabled("ShadowCaster", false);
+                net.renderQueue = 3000;
+                net.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                EditorUtility.SetDirty(net);
+            }
+
             const string shaderPath = "Assets/Shaders/SkyDome.shader";
             var sh = AssetDatabase.LoadAssetAtPath<Shader>(shaderPath);
             if (sh == null) { AssetDatabase.ImportAsset(shaderPath); sh = AssetDatabase.LoadAssetAtPath<Shader>(shaderPath); }
@@ -378,8 +397,9 @@ namespace RocketWorld.Editor
         void OnPreprocessTexture()
         {
             bool field = assetPath == "Assets/Resources/Arena/field_albedo.png";
+            bool arenaTex = assetPath.StartsWith("Assets/Resources/Arena/") && assetPath.EndsWith(".png") && !field;
             bool noise = assetPath == "Assets/Resources/Sky/Noise_Smoke_03_Pack.png";
-            if (!field && !noise) return;
+            if (!field && !noise && !arenaTex) return;
             var ti = (TextureImporter)assetImporter;
             ti.textureType = TextureImporterType.Default;
             ti.sRGBTexture = true;
@@ -387,8 +407,8 @@ namespace RocketWorld.Editor
             ti.mipmapEnabled = true;
             ti.anisoLevel = field ? 8 : 1;
             ti.filterMode = FilterMode.Trilinear;
-            ti.wrapMode = field ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
-            ti.maxTextureSize = 2048;
+            ti.wrapMode = noise ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
+            ti.maxTextureSize = field ? 4096 : 2048;
             ti.isReadable = false;
         }
     }
