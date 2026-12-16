@@ -17,8 +17,9 @@ namespace RocketWorld
     /// The ball is summoned in front of the car at start; pressing the Ball button (default B) brings it back in front of the car.
     ///
     /// Hyper Heatseeker (enabled by default):
-    ///  - Minimum speed is set so the ball takes ~10 seconds to cross the field side-to-side (width = 2 * 81.92 * Arena.Scale metres).
-    ///  - Strong continuous homing toward the car, zero linear drag, much higher max speed.
+    ///  - Minimum speed is derived from Arena.Scale so the ball takes ~10 seconds to cross the field side-to-side
+    ///    (width = 2 * 81.92 * Arena.Scale metres).
+    ///  - Strong continuous homing toward the car, zero linear drag, higher max speed.
     ///  - Result: super chaotic but still playable freeplay heatseeker.
     /// </summary>
     [DefaultExecutionOrder(-40)]
@@ -33,15 +34,15 @@ namespace RocketWorld
         public const float VisualRadius = RLBall.RadiusUu * RL.UuToBt;                  // 1.825 m
         public const float ColliderRadius = RLBall.CollisionRadiusUu * RL.UuToBt;       // 1.863 m (rest height 93.15 uu)
         const float SummonDistance = 8f;                                                // m in front of the car
-        const float LostDistance = 40000f;                                               // m from the car: the ball is brought back
+        const float LostDistance = 2000f;                                                // m from the car: the ball is brought back
         const float Tick = 1f / 120f;
 
         // ------------------------------------------------------------------------------------------------ Hyper Heatseeker constants
         // Field width (side wall to side wall) = 2 * 81.92 * Arena.Scale metres.
-        // We want min speed such that crossing that distance takes 10 seconds.
-        // 2 * 81.92 * 80 / 10 = 1310.72 m/s → * 50 uu/m = 65536 uu/s.
-        public const float HyperMinSpeedUu = 65536f;
-        public const float HyperMaxSpeedUu = 220000f;                                   // ~4.4 km/s peak
+        // Min speed so that crossing that distance takes 10 seconds.
+        // uu/s = (width_m / 10) * 50
+        public static float HyperMinSpeedUu => (2f * 81.92f * Arena.Scale / 10f) * RL.BtToUu;
+        public static float HyperMaxSpeedUu => HyperMinSpeedUu * 8f;                     // ~8x min peak
         public const float HyperHomingTurnRate = 2.8f;                                  // rad/s maximum turn toward target
         public const float HyperHomingAccelUu = 18000f;                                 // extra accel while turning (uu/s^2)
 
@@ -321,7 +322,7 @@ namespace RocketWorld
             Vector3 currentDir = v / speed;
 
             // Turn rate (rad/s) – stronger when close so it can still catch you, a bit softer far away for readability
-            float turnScale = Mathf.Lerp(1.35f, 0.75f, Mathf.Clamp01(dist / 400f));
+            float turnScale = Mathf.Lerp(1.35f, 0.75f, Mathf.Clamp01(dist / 200f));
             float maxRadians = HyperHomingTurnRate * turnScale * Tick;
             Vector3 newDir = Vector3.RotateTowards(currentDir, desiredDir, maxRadians, 0f);
 

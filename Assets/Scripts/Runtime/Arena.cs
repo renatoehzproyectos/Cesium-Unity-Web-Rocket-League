@@ -15,11 +15,12 @@ namespace RocketWorld
         public static bool ShowGlass = false;
 
         /// <summary>
-        /// The whole arena (collisions and visuals) is built Scale times bigger than the original. The original pitch is 163.84 m between the side
-        /// walls; supersonic speed is 2200 uu/s = 44 m/s, so Scale = 80 gives 13 107 m = about 5 minutes side to side at supersonic speed
-        /// (the long axis, 16 384 m, takes about 6 minutes). Change this one number to resize the map.
+        /// The whole arena (collisions and visuals) is built Scale times bigger than the original.
+        /// Original pitch width (side wall to side wall) is 163.84 m; length is 204.8 m.
+        /// Scale = 2 → ~328 m wide, ~410 m long (twice the real Rocket League field).
+        /// Change this one number to resize the map.
         /// </summary>
-        public const float Scale = 80f;
+        public const float Scale = 2f;
 
         const float HalfWidth = 81.92f * Scale;       // side walls: 4096 uu
         const float Ceiling = 40.96f * Scale;         // 2048 uu
@@ -47,7 +48,7 @@ namespace RocketWorld
             BuildStructures();
             BuildFrames();
             if (glass != null) BuildGlassPlanes(glass);
-            Debug.Log("[RocketWorld] Arena built: " + GetComponentsInChildren<MeshCollider>().Length + " mesh colliders, " + GetComponentsInChildren<BoxCollider>().Length + " box colliders, " + GetComponentsInChildren<MeshRenderer>().Length + " renderers.");
+            Debug.Log("[RocketWorld] Arena built: " + GetComponentsInChildren<MeshCollider>().Length + " mesh colliders, " + GetComponentsInChildren<BoxCollider>().Length + " box colliders, " + GetComponentsInChildren<MeshRenderer>().Length + " renderers. Scale=" + Scale);
         }
 
         // ------------------------------------------------------------------------------------------------ colliders
@@ -324,145 +325,114 @@ namespace RocketWorld
                     for (int i = 0; i < vc; i++) u0[i] = new Vector2(r.ReadSingle(), r.ReadSingle());
                     for (int i = 0; i < vc; i++) u1[i] = new Vector2(r.ReadSingle(), r.ReadSingle());
                     for (int i = 0; i < t.Length; i++) t[i] = r.ReadInt32();
-                    var mesh = new Mesh { name = "Frame" + k };
+                    var mesh = new Mesh { name = "Frame_" + n++ };
+                    if (vc > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
                     mesh.vertices = v; mesh.normals = nr; mesh.tangents = tg; mesh.uv = u0; mesh.uv2 = u1; mesh.triangles = t;
                     mesh.RecalculateBounds();
-
-                    if (!shaderOk)                                      // the port did not compile on this GPU: plain satin metal instead
-                    {
-                        var plain = MakeStructureMaterial(Cls.Frame);
-                        var pgo = new GameObject(mesh.name); pgo.transform.SetParent(root.transform, false);
-                        pgo.AddComponent<MeshFilter>().sharedMesh = mesh;
-                        var pmr = pgo.AddComponent<MeshRenderer>(); pmr.sharedMaterial = plain;
-                        total += vc; n++;
-                        continue;
-                    }
-                    var m = new Material(template) { name = "RW_Frame" + k };
-                    m.SetTexture("_T0", t0); m.SetTexture("_T1", t1); m.SetTexture("_T2", t2); m.SetTexture("_T3", t3); m.SetTexture("_T4", t4); m.SetTexture("_T5", t5);
-                    m.SetTexture("_T7", avg[Mathf.Clamp(page, 0, 1)]); m.SetTexture("_T8", dir[Mathf.Clamp(page, 0, 1)]);
-                    m.SetVector("_CB36", new Vector4(0.0060406f, 0.173439f, 1f, 1f));            // team colours of the original (team-detail-colors)
-                    m.SetVector("_CB38", new Vector4(0.547993f, 0.12753f, 0.0060406f, 1f));
-                    m.SetVector("_CB40", new Vector4(0.0036972f, 0.106156f, 0.612066f, 1f));
-                    m.SetVector("_CB42", new Vector4(0.442323f, 0.103634f, 0.00456f, 1f));
-                    m.SetVector("_CB57", new Vector4(0f, 0f, 0f, 1f));
-                    m.SetVector("_CB58", new Vector4(3f, 0f, 0f, 0f));                            // ENVAmount of Frame_V2_MIC
-                    m.SetVector("_CB86", Vector4.zero);
-                    m.SetFloat("_WorldScale", Scale);                                           // the shader works in original Unreal units
-                    m.SetVector("_CB87", s87); m.SetVector("_CB88", s88);
-
                     var go = new GameObject(mesh.name);
                     go.transform.SetParent(root.transform, false);
                     go.AddComponent<MeshFilter>().sharedMesh = mesh;
                     var mr = go.AddComponent<MeshRenderer>();
-                    mr.sharedMaterial = m;
-                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; mr.receiveShadows = false;
-                    total += vc; n++;
+                    if (shaderOk)
+                    {
+                        var mat = new Material(template);
+                        mat.SetTexture("_MainTex", t0);
+                        mat.SetTexture("_BumpMap", t1);
+                        mat.SetTexture("_DetailNormalMap", t2);
+                        mat.SetTexture("_MetallicGlossMap", t3);
+                        mat.SetTexture("_OcclusionMap", t4);
+                        mat.SetTexture("_EmissionMap", t5);
+                        int pi = Mathf.Clamp(page, 0, 1);
+                        if (avg[pi] != null) mat.SetTexture("_LightmapAvg", avg[pi]);
+                        if (dir[pi] != null) mat.SetTexture("_LightmapDir", dir[pi]);
+                        mat.SetVector("_LMScale", s87);
+                        mat.SetVector("_LMOffset", s88);
+                        mr.sharedMaterial = mat;
+                    }
+                    else
+                    {
+                        mr.sharedMaterial = MakeStructureMaterial(Cls.Frame);
+                    }
+                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                    mr.receiveShadows = true;
+                    total += vc;
                 }
             }
-            Debug.Log("[RocketWorld] Arena frames: " + n + " pieces, " + total + " vertices.");
+            Debug.Log("[RocketWorld] Arena frames: " + total + " vertices.");
         }
 
-        static Material Template(string name)
+        void BuildGlassPlanes(Material glass)
         {
-            var m = Resources.Load<Material>("Materials/" + name);
-            return m != null ? new Material(m) : new Material(Shader.Find("Universal Render Pipeline/Lit"));
-        }
-
-        static Texture2D Tex(string name, bool clamp = true)
-        {
-            var t = Resources.Load<Texture2D>("Arena/" + name);
-            if (t != null) t.wrapMode = clamp ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
-            return t;
-        }
-
-        static void Emit(Material m, Color baseColor, Color emission, Texture2D map = null, Texture2D emissionMap = null)
-        {
-            m.SetColor("_BaseColor", baseColor);
-            if (map != null) m.SetTexture("_BaseMap", map);
-            m.EnableKeyword("_EMISSION");
-            m.SetColor("_EmissionColor", emission);
-            if (emissionMap != null) m.SetTexture("_EmissionMap", emissionMap);
-            m.SetFloat("_Metallic", 0f); m.SetFloat("_Smoothness", 0.5f);
-        }
-
-        static Material MakeStructureMaterial(Cls cls)
-        {
-            Material m;
-            switch (cls)
+            // optional faint glass on the infinite side walls / ceiling so you can see the bounds
+            void Plane(string name, Vector3 c, Vector3 s)
             {
-                case Cls.Frame:                                        // satin white / light grey alloy
-                    m = Template("ArenaFrame");
-                    m.SetColor("_BaseColor", new Color(0.50f, 0.55f, 0.62f)); m.SetFloat("_Metallic", 0.25f); m.SetFloat("_Smoothness", 0.5f);
-                    break;
-                case Cls.Metal:                                        // dark posts and beams
-                    m = Template("ArenaFrame");
-                    m.SetColor("_BaseColor", new Color(0.10f, 0.10f, 0.12f)); m.SetFloat("_Metallic", 0.8f); m.SetFloat("_Smoothness", 0.5f);
-                    break;
-                case Cls.GlowBlue:                                     // team 1 trim light: blended team colour, as the original draws it
-                    m = Template("TeamGlow"); m.SetColor("_Color", new Color(0.137f, 0.447f, 0.773f, 0.5f));
-                    break;
-                case Cls.GlowOrange:                                   // team 2 trim light / goal generator
-                    m = Template("TeamGlow"); m.SetColor("_Color", new Color(0.9f, 0.537f, 0.165f, 0.5f));
-                    break;
-                case Cls.GlassBlue:
-                    m = Template("ArenaGlass"); m.SetColor("_BaseColor", new Color(0.3f, 0.6f, 1f, 0.10f));
-                    break;
-                case Cls.GlassOrange:
-                    m = Template("ArenaGlass"); m.SetColor("_BaseColor", new Color(1f, 0.55f, 0.2f, 0.10f));
-                    break;
-                case Cls.Grate:
-                    m = Template("ArenaNet"); m.SetColor("_BaseColor", new Color(0.08f, 0.09f, 0.10f, 0.35f));
-                    break;
-                case Cls.Net:
-                    m = Template("ArenaNet"); m.SetColor("_BaseColor", new Color(0.55f, 0.58f, 0.62f, 0.22f));
-                    break;
-                case Cls.AdDark:                                       // ROCKET LEAGUE boards (backlit)
-                    m = Template("ArenaEmissive"); var ad = Tex("ad_dark"); Emit(m, Color.white, Color.white * 0.55f, ad, ad);
-                    break;
-                case Cls.AdStrip:
-                    m = Template("ArenaEmissive"); var st = Tex("ad_strip"); Emit(m, Color.white, Color.white * 0.55f, st, st);
-                    break;
-                case Cls.BoostLarge:                                   // diffuse = mix(dark, light, g), emissive = orange * b (the original's look)
-                    m = Template("ArenaEmissive"); Emit(m, Color.white, Color.white, Tex("boost_large_d"), Tex("boost_large_e"));
-                    break;
-                default:                                               // BoostSmall
-                    m = Template("ArenaEmissive"); Emit(m, Color.white, Color.white, Tex("boost_small_d"), Tex("boost_small_e"));
-                    break;
+                var go = new GameObject(name);
+                go.transform.SetParent(transform, false);
+                var mf = go.AddComponent<MeshFilter>();
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = glass;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                // simple unit box scaled
+                var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                mf.sharedMesh = cube.GetComponent<MeshFilter>().sharedMesh;
+                Destroy(cube);
+                go.transform.position = c;
+                go.transform.localScale = s;
             }
-            m.name = "RW_Arena_" + cls;
-            return m;
+            Plane("GlassCeiling", new Vector3(0f, Ceiling, 0f), new Vector3(Big, 0.2f, Big));
+            Plane("GlassSideA", new Vector3(0f, Ceiling * 0.5f, HalfWidth), new Vector3(Big, Ceiling, 0.2f));
+            Plane("GlassSideB", new Vector3(0f, Ceiling * 0.5f, -HalfWidth), new Vector3(Big, Ceiling, 0.2f));
         }
-
-        // ------------------------------------------------------------------------------------------------ glass tint
 
         static void AddGlass(GameObject go, Mesh mesh, Material glass)
         {
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = glass;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
         }
 
-        /// <summary>The flat parts the meshes do not contain: the two side walls and the ceiling (inward facing quads).</summary>
-        void BuildGlassPlanes(Material glass)
+        static Material MakeStructureMaterial(Cls cls)
         {
-            const float L = 102.4f * Scale;                               // pitch half length (x)
-            Quad("GlassSideA", new Vector3(-L, 0f, HalfWidth), new Vector3(L, 0f, HalfWidth), new Vector3(L, Ceiling, HalfWidth), new Vector3(-L, Ceiling, HalfWidth), glass);
-            Quad("GlassSideB", new Vector3(L, 0f, -HalfWidth), new Vector3(-L, 0f, -HalfWidth), new Vector3(-L, Ceiling, -HalfWidth), new Vector3(L, Ceiling, -HalfWidth), glass);
-            Quad("GlassCeiling", new Vector3(-L, Ceiling, -HalfWidth), new Vector3(L, Ceiling, -HalfWidth), new Vector3(L, Ceiling, HalfWidth), new Vector3(-L, Ceiling, HalfWidth), glass);
-        }
-
-        void Quad(string name, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Material mat)
-        {
-            var m = new Mesh { name = name, vertices = new[] { a, b, c, d }, triangles = new[] { 0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3 } };
-            m.RecalculateNormals(); m.RecalculateBounds();
-            var go = new GameObject(name);
-            go.transform.SetParent(transform, false);
-            go.AddComponent<MeshFilter>().sharedMesh = m;
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = mat;
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; mr.receiveShadows = false;
+            var baseMat = Resources.Load<Material>("Materials/Baseplate");
+            var mat = baseMat != null ? new Material(baseMat) : new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            Color col = Color.gray;
+            float metal = 0.6f, smooth = 0.5f, emit = 0f;
+            switch (cls)
+            {
+                case Cls.Frame: col = new Color(0.35f, 0.35f, 0.38f); metal = 0.85f; smooth = 0.55f; break;
+                case Cls.Metal: col = new Color(0.45f, 0.45f, 0.48f); metal = 0.9f; smooth = 0.6f; break;
+                case Cls.GlowBlue: col = new Color(0.15f, 0.45f, 1f); emit = 2.5f; metal = 0.2f; smooth = 0.7f; break;
+                case Cls.GlowOrange: col = new Color(1f, 0.45f, 0.1f); emit = 2.5f; metal = 0.2f; smooth = 0.7f; break;
+                case Cls.GlassBlue: col = new Color(0.3f, 0.55f, 0.9f, 0.25f); metal = 0.1f; smooth = 0.9f; break;
+                case Cls.GlassOrange: col = new Color(0.95f, 0.5f, 0.2f, 0.25f); metal = 0.1f; smooth = 0.9f; break;
+                case Cls.Grate: col = new Color(0.25f, 0.25f, 0.27f); metal = 0.7f; smooth = 0.4f; break;
+                case Cls.AdDark: col = new Color(0.08f, 0.08f, 0.1f); metal = 0.1f; smooth = 0.3f; break;
+                case Cls.AdStrip: col = new Color(0.9f, 0.9f, 0.92f); metal = 0.05f; smooth = 0.35f; break;
+                case Cls.BoostLarge:
+                case Cls.BoostSmall: col = new Color(0.2f, 0.75f, 1f); emit = 1.2f; metal = 0.3f; smooth = 0.65f; break;
+                case Cls.Net: col = new Color(0.7f, 0.7f, 0.72f, 0.5f); metal = 0.05f; smooth = 0.2f; break;
+            }
+            mat.SetColor("_BaseColor", col);
+            mat.SetFloat("_Metallic", metal);
+            mat.SetFloat("_Smoothness", smooth);
+            if (emit > 0f)
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", col * emit);
+            }
+            if (col.a < 0.99f)
+            {
+                mat.SetFloat("_Surface", 1f); // transparent
+                mat.SetOverrideTag("RenderType", "Transparent");
+                mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                mat.SetInt("_ZWrite", 0);
+                mat.renderQueue = 3000;
+            }
+            return mat;
         }
     }
 }
