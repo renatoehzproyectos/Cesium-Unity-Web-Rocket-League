@@ -207,7 +207,7 @@ namespace RocketWorld.Editor
             if (g != null)
             {
                 Col(g, "_BaseColor", Color.white); Fl(g, "_Smoothness", 1f); Fl(g, "_Metallic", 0f);
-                Kw(g, "_NORMALMAP", true); Kw(g, "_METALLICSPECGLOSSMAP", true); Kw(g, "_DETAIL_MULX2", true);
+                Kw(g, "_NORMALMAP", true); Kw(g, "_METALLICSPECGLOSSMAP", true); Kw(g, "_DETAIL_MULX2", true); Kw(g, "_EMISSION", true); Col(g, "_EmissionColor", Color.black);
                 g.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; EditorUtility.SetDirty(g);
             }
             // the ball: Rocket League ball textures (diffuse + normal) and a pulsing cyan emissive mask
@@ -268,6 +268,19 @@ namespace RocketWorld.Editor
                 net.renderQueue = 3000;
                 net.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
                 EditorUtility.SetDirty(net);
+            }
+
+            foreach (var pair in new[] { new[] { "FrameRG", "Assets/Shaders/FrameRG.shader" }, new[] { "TeamGlow", "Assets/Shaders/TeamGlow.shader" } })
+            {
+                var shd = AssetDatabase.LoadAssetAtPath<Shader>(pair[1]);
+                if (shd == null) { AssetDatabase.ImportAsset(pair[1]); shd = AssetDatabase.LoadAssetAtPath<Shader>(pair[1]); }
+                if (shd == null) { Debug.LogWarning("[RocketWorld] shader not found: " + pair[1]); continue; }
+                string mp = "Assets/Resources/Materials/" + pair[0] + ".mat";
+                var mm = AssetDatabase.LoadAssetAtPath<Material>(mp);
+                if (mm == null) { mm = new Material(shd); AssetDatabase.CreateAsset(mm, mp); }
+                else if (mm.shader != shd) mm.shader = shd;
+                if (pair[0] == "TeamGlow") mm.renderQueue = 3000;
+                EditorUtility.SetDirty(mm);
             }
 
             const string shaderPath = "Assets/Shaders/SkyDome.shader";
@@ -396,6 +409,25 @@ namespace RocketWorld.Editor
     {
         void OnPreprocessTexture()
         {
+            if (assetPath.StartsWith("Assets/Resources/Arena/frame/") && assetPath.EndsWith(".png"))
+            {
+                // data textures of the frame shader: normals and lightmap coefficients are raw values, the pack / dirt / noise are colour textures
+                var fi = (TextureImporter)assetImporter;
+                string fn = Path.GetFileNameWithoutExtension(assetPath);
+                bool lightmap = fn.StartsWith("LM_");
+                bool raw = lightmap || fn.EndsWith("_N");
+                fi.textureType = TextureImporterType.Default;
+                fi.sRGBTexture = !raw;
+                fi.npotScale = TextureImporterNPOTScale.None;
+                fi.mipmapEnabled = !lightmap;
+                fi.filterMode = FilterMode.Trilinear;
+                fi.wrapMode = lightmap ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
+                fi.anisoLevel = lightmap ? 1 : 4;
+                fi.textureCompression = TextureImporterCompression.Uncompressed;
+                fi.alphaSource = TextureImporterAlphaSource.FromInput; fi.alphaIsTransparency = false;
+                fi.isReadable = false;
+                return;
+            }
             bool field = assetPath == "Assets/Resources/Arena/field_albedo.png";
             bool arenaTex = assetPath.StartsWith("Assets/Resources/Arena/") && assetPath.EndsWith(".png") && !field;
             bool noise = assetPath == "Assets/Resources/Sky/Noise_Smoke_03_Pack.png";

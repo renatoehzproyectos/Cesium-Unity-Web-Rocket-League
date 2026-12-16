@@ -2,7 +2,7 @@
 
 Unity 6 / URP project that contains only:
 
-- the playing field of the RocketGym map (Beckwith Park) without its background scenery: the real pitch (team paint, wear, floor light baked from the original shader), the arena shell (frames, trim lights, goals, glass, ad boards, boost pads), the full RocketSim soccar collisions and the original animated clouds,
+- the playing field of the RocketGym map (Beckwith Park) without its background scenery: the real pitch (team paint, wear, floor light baked from the original shader), the arena shell (frames drawn with the recovered original frame shader and its baked lightmaps, trim lights, goals, ad boards, boost pads), the full RocketSim soccar collisions and the original animated clouds,
 - the Fennec with the full RocketSim physics (drive, boost, jump / flips, air roll, handbrake, auto-flip, Hyper Boost),
 - the RocketGym ball (Ball_DefaultBall00: diffuse + normal maps, pulsing cyan glow), placed 8 m in front of the car,
 - a physically based look: procedural sky, soft cascaded shadows, SSAO, HDR + ACES tone mapping, bloom, clear-coat car paint and a concrete floor with normal / smoothness maps.

@@ -17,8 +17,11 @@ namespace RocketWorld
         const float HalfWidth = 81.92f;       // side walls: 4096 uu
         const float Ceiling = 40.96f;         // 2048 uu
         const float Big = 1000f;
-        /// <summary>Multiplier on the baked pitch colours (the original shader is unlit; here the sun lights it too).</summary>
-        const float PitchBrightness = 0.62f;
+        /// <summary>
+        /// The baked pitch colours are the original (unlit) display colours. They are shown mostly as emission so the pitch keeps the original
+        /// brightness whatever the tone mapping does; a little real lighting (sun, shadows) is added on top through the albedo.
+        /// </summary>
+        const float PitchBrightness = 0.30f, PitchEmission = 0.95f;
 
         public static Arena Create()
         {
@@ -35,6 +38,7 @@ namespace RocketWorld
             BuildCollisionMeshes(glass);
             BuildFloor();
             BuildStructures();
+            BuildFrames();
             if (glass != null) BuildGlassPlanes(glass);
             Debug.Log("[RocketWorld] Arena built: " + GetComponentsInChildren<MeshCollider>().Length + " mesh colliders, " + GetComponentsInChildren<BoxCollider>().Length + " box colliders, " + GetComponentsInChildren<MeshRenderer>().Length + " renderers.");
         }
@@ -140,7 +144,13 @@ namespace RocketWorld
                 flat.SetPixels32(fp); flat.Apply(false, true);
                 mat.SetTexture("_BaseMap", flat);
             }
-            mat.SetColor("_BaseColor", new Color(PitchBrightness, PitchBrightness, PitchBrightness, 1f));   // the baked colours are display colours: Lit adds sun + ambient on top
+            mat.SetColor("_BaseColor", new Color(PitchBrightness, PitchBrightness, PitchBrightness, 1f));
+            if (albedo != null)
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetTexture("_EmissionMap", albedo);
+                mat.SetColor("_EmissionColor", Color.white * PitchEmission);
+            }
 
             // matte grass: smoothness 0.12, no metal (the keyword is on, so a map must be bound; the default white would make it chrome)
             var ms = new Texture2D(4, 4, TextureFormat.RGBA32, false, true) { wrapMode = TextureWrapMode.Repeat };
@@ -263,6 +273,87 @@ namespace RocketWorld
             Debug.Log("[RocketWorld] Arena structures: " + total + " vertices.");
         }
 
+        // ------------------------------------------------------------------------------------------------ frames (original shader)
+
+        static Texture2D FrameTex(string name, bool repeat)
+        {
+            var t = Resources.Load<Texture2D>("Arena/frame/" + name);
+            if (t != null) t.wrapMode = repeat ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
+            return t;
+        }
+
+        /// <summary>
+        /// Side frames, trim, goal frames and ad board frames, drawn with the recovered original frame shader (Assets/Shaders/FrameRG.shader):
+        /// textured metal with its baked directional lightmap, team colours and sky reflection. One mesh per placed instance because each one
+        /// has its own lightmap page and scale. Data: arena_frames.bytes (tools/arena/build_frames.py).
+        /// </summary>
+        void BuildFrames()
+        {
+            var ta = Resources.Load<TextAsset>("Arena/arena_frames");
+            var template = Resources.Load<Material>("Materials/FrameRG");
+            if (ta == null || template == null) { Debug.LogWarning("[RocketWorld] frame data or FrameRG material missing: no wall frames."); return; }
+            var t0 = FrameTex("FrameTexture_N", true); var t1 = FrameTex("BrushedMetal_N", true); var t2 = FrameTex("CarbonFiber_N", true);
+            var t3 = FrameTex("FrameTexture_PACK", true); var t4 = FrameTex("TireMarks", true); var t5 = FrameTex("Noise_Smoke_03_Pack", true);
+            var avg = new[] { FrameTex("LM_Average_1", false), FrameTex("LM_Average_2", false) };
+            var dir = new[] { FrameTex("LM_Directional_1", false), FrameTex("LM_Directional_2", false) };
+            var root = new GameObject("Frames"); root.transform.SetParent(transform, false);
+            bool shaderOk = template.shader != null && template.shader.isSupported;
+            if (!shaderOk) Debug.LogWarning("[RocketWorld] FrameRG shader is not supported on this GPU: using plain metal for the frames.");
+            int total = 0, n = 0;
+            using (var r = new BinaryReader(new MemoryStream(ta.bytes)))
+            {
+                r.ReadInt32();                                          // 'AFRM'
+                int count = r.ReadInt32();
+                for (int k = 0; k < count; k++)
+                {
+                    int page = r.ReadInt32();
+                    var s87 = new Vector4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), 0f);
+                    var s88 = new Vector4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), 0f);
+                    int vc = r.ReadInt32(), tc = r.ReadInt32();
+                    var v = new Vector3[vc]; var nr = new Vector3[vc]; var tg = new Vector4[vc]; var u0 = new Vector2[vc]; var u1 = new Vector2[vc]; var t = new int[tc * 3];
+                    for (int i = 0; i < vc; i++) v[i] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                    for (int i = 0; i < vc; i++) nr[i] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                    for (int i = 0; i < vc; i++) tg[i] = new Vector4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                    for (int i = 0; i < vc; i++) u0[i] = new Vector2(r.ReadSingle(), r.ReadSingle());
+                    for (int i = 0; i < vc; i++) u1[i] = new Vector2(r.ReadSingle(), r.ReadSingle());
+                    for (int i = 0; i < t.Length; i++) t[i] = r.ReadInt32();
+                    var mesh = new Mesh { name = "Frame" + k };
+                    mesh.vertices = v; mesh.normals = nr; mesh.tangents = tg; mesh.uv = u0; mesh.uv2 = u1; mesh.triangles = t;
+                    mesh.RecalculateBounds();
+
+                    if (!shaderOk)                                      // the port did not compile on this GPU: plain satin metal instead
+                    {
+                        var plain = MakeStructureMaterial(Cls.Frame);
+                        var pgo = new GameObject(mesh.name); pgo.transform.SetParent(root.transform, false);
+                        pgo.AddComponent<MeshFilter>().sharedMesh = mesh;
+                        var pmr = pgo.AddComponent<MeshRenderer>(); pmr.sharedMaterial = plain;
+                        total += vc; n++;
+                        continue;
+                    }
+                    var m = new Material(template) { name = "RW_Frame" + k };
+                    m.SetTexture("_T0", t0); m.SetTexture("_T1", t1); m.SetTexture("_T2", t2); m.SetTexture("_T3", t3); m.SetTexture("_T4", t4); m.SetTexture("_T5", t5);
+                    m.SetTexture("_T7", avg[Mathf.Clamp(page, 0, 1)]); m.SetTexture("_T8", dir[Mathf.Clamp(page, 0, 1)]);
+                    m.SetVector("_CB36", new Vector4(0.0060406f, 0.173439f, 1f, 1f));            // team colours of the original (team-detail-colors)
+                    m.SetVector("_CB38", new Vector4(0.547993f, 0.12753f, 0.0060406f, 1f));
+                    m.SetVector("_CB40", new Vector4(0.0036972f, 0.106156f, 0.612066f, 1f));
+                    m.SetVector("_CB42", new Vector4(0.442323f, 0.103634f, 0.00456f, 1f));
+                    m.SetVector("_CB57", new Vector4(0f, 0f, 0f, 1f));
+                    m.SetVector("_CB58", new Vector4(3f, 0f, 0f, 0f));                            // ENVAmount of Frame_V2_MIC
+                    m.SetVector("_CB86", Vector4.zero);
+                    m.SetVector("_CB87", s87); m.SetVector("_CB88", s88);
+
+                    var go = new GameObject(mesh.name);
+                    go.transform.SetParent(root.transform, false);
+                    go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                    var mr = go.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = m;
+                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; mr.receiveShadows = false;
+                    total += vc; n++;
+                }
+            }
+            Debug.Log("[RocketWorld] Arena frames: " + n + " pieces, " + total + " vertices.");
+        }
+
         static Material Template(string name)
         {
             var m = Resources.Load<Material>("Materials/" + name);
@@ -293,17 +384,17 @@ namespace RocketWorld
             {
                 case Cls.Frame:                                        // satin white / light grey alloy
                     m = Template("ArenaFrame");
-                    m.SetColor("_BaseColor", new Color(0.78f, 0.80f, 0.83f)); m.SetFloat("_Metallic", 0.35f); m.SetFloat("_Smoothness", 0.6f);
+                    m.SetColor("_BaseColor", new Color(0.50f, 0.55f, 0.62f)); m.SetFloat("_Metallic", 0.25f); m.SetFloat("_Smoothness", 0.5f);
                     break;
                 case Cls.Metal:                                        // dark posts and beams
                     m = Template("ArenaFrame");
                     m.SetColor("_BaseColor", new Color(0.10f, 0.10f, 0.12f)); m.SetFloat("_Metallic", 0.8f); m.SetFloat("_Smoothness", 0.5f);
                     break;
-                case Cls.GlowBlue:                                     // team 1 trim light
-                    m = Template("ArenaEmissive"); Emit(m, new Color(0.02f, 0.03f, 0.05f), new Color(0.15f, 0.5f, 1f) * 2.4f);
+                case Cls.GlowBlue:                                     // team 1 trim light: blended team colour, as the original draws it
+                    m = Template("TeamGlow"); m.SetColor("_Color", new Color(0.137f, 0.447f, 0.773f, 0.5f));
                     break;
                 case Cls.GlowOrange:                                   // team 2 trim light / goal generator
-                    m = Template("ArenaEmissive"); Emit(m, new Color(0.05f, 0.03f, 0.02f), new Color(1f, 0.42f, 0.08f) * 2.4f);
+                    m = Template("TeamGlow"); m.SetColor("_Color", new Color(0.9f, 0.537f, 0.165f, 0.5f));
                     break;
                 case Cls.GlassBlue:
                     m = Template("ArenaGlass"); m.SetColor("_BaseColor", new Color(0.3f, 0.6f, 1f, 0.10f));
@@ -318,16 +409,16 @@ namespace RocketWorld
                     m = Template("ArenaNet"); m.SetColor("_BaseColor", new Color(0.55f, 0.58f, 0.62f, 0.22f));
                     break;
                 case Cls.AdDark:                                       // ROCKET LEAGUE boards (backlit)
-                    m = Template("ArenaEmissive"); var ad = Tex("ad_dark"); Emit(m, Color.white, Color.white * 0.75f, ad, ad);
+                    m = Template("ArenaEmissive"); var ad = Tex("ad_dark"); Emit(m, Color.white, Color.white * 0.55f, ad, ad);
                     break;
                 case Cls.AdStrip:
-                    m = Template("ArenaEmissive"); var st = Tex("ad_strip"); Emit(m, Color.white, Color.white * 0.75f, st, st);
+                    m = Template("ArenaEmissive"); var st = Tex("ad_strip"); Emit(m, Color.white, Color.white * 0.55f, st, st);
                     break;
-                case Cls.BoostLarge:
-                    m = Template("ArenaEmissive"); Emit(m, new Color(0.03f, 0.03f, 0.03f), Color.white * 2.0f, null, Tex("boost_large_e"));
+                case Cls.BoostLarge:                                   // diffuse = mix(dark, light, g), emissive = orange * b (the original's look)
+                    m = Template("ArenaEmissive"); Emit(m, Color.white, Color.white, Tex("boost_large_d"), Tex("boost_large_e"));
                     break;
                 default:                                               // BoostSmall
-                    m = Template("ArenaEmissive"); Emit(m, new Color(0.03f, 0.03f, 0.03f), Color.white * 2.0f, null, Tex("boost_small_e"));
+                    m = Template("ArenaEmissive"); Emit(m, Color.white, Color.white, Tex("boost_small_d"), Tex("boost_small_e"));
                     break;
             }
             m.name = "RW_Arena_" + cls;

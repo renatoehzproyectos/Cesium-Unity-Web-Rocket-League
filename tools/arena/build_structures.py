@@ -13,8 +13,9 @@ import numpy as np
 from PIL import Image
 
 UU = 0.02
-# the cage over the field and its tall poles are stadium dressing, not part of the field: left out
-EXCLUDE = {'net', 'metal'}
+# the cage over the field and its tall poles are stadium dressing, not part of the field: left out;
+# the glass panels are nearly invisible in the original and rendered as solid slabs here
+EXCLUDE = {'net', 'metal', 'glassBlue', 'glassOrange', 'grate', 'frame'}   # frames are exported by build_frames.py (own shader)   # + the see-through glass: it only adds a faint hex pattern in the original
 CLASSES = ['frame', 'glowBlue', 'glowOrange', 'glassBlue', 'glassOrange', 'grate', 'adDark', 'adStrip', 'boostLarge', 'boostSmall', 'net', 'metal']
 
 
@@ -74,7 +75,9 @@ def main(rg, out):
             order[flip] = order[flip][:, [0, 2, 1]]
             order = order.reshape(-1)
             uv = UV.copy()
-            if cls == 'adStrip': uv[:, 0] = (ad + np.mod(uv[:, 0], 1.0)) / 8.0
+            if cls == 'adStrip':                                                          # atlas of 8 ads: 4 columns x 2 rows
+                uv[:, 0] = ((ad % 4) + np.mod(uv[:, 0], 1.0)) / 4.0
+                uv[:, 1] = ((ad // 4) + np.mod(uv[:, 1], 1.0)) / 2.0
             uv[:, 1] = 1.0 - uv[:, 1]
             buckets[cls][0].append(pu[order]); buckets[cls][1].append(nu[order]); buckets[cls][2].append(uv[order])
     blobs = [b'ASTR']
@@ -95,11 +98,14 @@ def main(rg, out):
     R = os.path.join(out, 'Resources/Arena')
     for src, dst in (('Adverts_Textures__RocketLeagueAd_Dark.png', 'ad_dark.png'), ('Adverts_Textures__Advert_Strip.png', 'ad_strip.png')):
         Image.open(os.path.join(O, src)).convert('RGB').save(os.path.join(R, dst))
-    for src, dst in (('Pickup_Boost_Textures__BoostPad_Large_D.png', 'boost_large_e.png'), ('Pickup_Boost_Textures__BoostPad_Small_D.png', 'boost_small_e.png')):
+    for src, name in (('Pickup_Boost_Textures__BoostPad_Large_D.png', 'boost_large'), ('Pickup_Boost_Textures__BoostPad_Small_D.png', 'boost_small')):
         t = np.asarray(Image.open(os.path.join(O, src)).convert('RGBA'), np.float32) / 255.0
-        rr, gg = t[..., 0], t[..., 1]
-        e = np.stack([rr * 1.0 + gg * 0.55, rr * 0.42 + gg * 0.50, rr * 0.06 + gg * 0.10], -1)
-        Image.fromarray((np.clip(e, 0, 1) * 255).astype(np.uint8), 'RGB').save(os.path.join(R, dst))
+        gg, bb = t[..., 1], t[..., 2]
+        lo = np.array([0.06, 0.075, 0.08]); hi = np.array([0.35, 0.40, 0.42])
+        base = lo + (hi - lo) * gg[..., None]                                          # diffuse = mix(dark, light, g)
+        glow = np.stack([bb * 1.0, bb * 0.42, bb * 0.025], -1) * 1.2                   # emissive = orange * b * 1.2
+        Image.fromarray((np.clip(base, 0, 1) * 255).astype(np.uint8), 'RGB').save(os.path.join(R, name + '_d.png'))
+        Image.fromarray((np.clip(glow, 0, 1) * 255).astype(np.uint8), 'RGB').save(os.path.join(R, name + '_e.png'))
     print('textures written')
 
 

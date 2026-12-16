@@ -146,7 +146,9 @@ if __name__ == '__main__':
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../Assets')
     collision(rg, out)
     rect = floor(rg, out)
-    import bake_field, build_structures
+    import bake_field, build_structures, build_frames, gen_frame_shader
     bake_field.main(rg, os.path.join(out, 'Resources/Arena/field_albedo.png'))       # the real field shader, evaluated from above
-    build_structures.main(rg, out)                                                  # frames, goals, nets, glass, ads, boost pads
+    build_structures.main(rg, out)                                                  # trim lights, ads, boost pads
+    build_frames.main(rg, out)                                                      # walls, ramps and goal frames (own shader + lightmaps)
+    gen_frame_shader.main(rg, out)                                                  # Assets/Shaders/FrameRG.shader
     sky(rg, out)
