@@ -26,6 +26,7 @@ Shader "RocketWorld/FrameRG"
         _SkyHorizon ("Sky horizon", Color) = (0.75, 0.82, 0.92, 1)
         _SkyZenith ("Sky zenith", Color) = (0.10, 0.28, 0.62, 1)
         _Exposure ("Output scale", Float) = 0.95
+        _WorldScale ("Arena scale (world = original * this)", Float) = 1
     }
     SubShader
     {
@@ -61,6 +62,7 @@ Shader "RocketWorld/FrameRG"
                 float4 _CB88;
                 float4 _SkyHorizon, _SkyZenith;
                 float _Exposure;
+                float _WorldScale;
             CBUFFER_END
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 tangentOS : TANGENT; float2 uv : TEXCOORD0; float2 uv2 : TEXCOORD1; };
@@ -86,7 +88,7 @@ Shader "RocketWorld/FrameRG"
                 o.v1 = float4(Tu.z, Bu.z, Nu.z, IN.tangentOS.w);
                 o.v3 = float4(IN.uv2, 0, 0);
                 o.v4 = float4(IN.uv, 0, 0);
-                o.v7 = float4(ToUE(posWS - _WorldSpaceCameraPos) * 50.0, 1);
+                o.v7 = float4(ToUE(posWS - _WorldSpaceCameraPos) * (50.0 / _WorldScale), 1);
                 return o;
             }
 
@@ -211,7 +213,7 @@ Shader "RocketWorld/FrameRG"
 
             half4 frag(Varyings IN) : SV_Target
             {
-                float4 cam26 = float4(ToUE(_WorldSpaceCameraPos) * 50.0, 0);
+                float4 cam26 = float4(ToUE(_WorldSpaceCameraPos) * (50.0 / _WorldScale), 0);
                 float3 c = RecoveredFrame(IN.v0, IN.v1, IN.v3, IN.v4, IN.v7, cam26).xyz;
                 return half4(saturate(c) * _Exposure, 1);
             }

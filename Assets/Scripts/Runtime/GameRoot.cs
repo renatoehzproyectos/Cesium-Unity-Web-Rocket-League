@@ -96,7 +96,7 @@ namespace RocketWorld
             cam.clearFlags = CameraClearFlags.SolidColor;                  // the animated sky domes replace the camera skybox (which would paint over them)
             cam.backgroundColor = new Color(0.20f, 0.36f, 0.62f);
             cam.nearClipPlane = 0.4f;
-            cam.farClipPlane = 4000f;
+            cam.farClipPlane = 20000f;
             cam.fieldOfView = 72f;
             cam.allowHDR = true;
             cam.allowMSAA = true;

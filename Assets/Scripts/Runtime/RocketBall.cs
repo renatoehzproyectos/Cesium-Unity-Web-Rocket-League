@@ -25,7 +25,7 @@ namespace RocketWorld
         public const float VisualRadius = RLBall.RadiusUu * RL.UuToBt;                  // 1.825 m
         public const float ColliderRadius = RLBall.CollisionRadiusUu * RL.UuToBt;       // 1.863 m (rest height 93.15 uu)
         const float SummonDistance = 8f;                                                // m in front of the car
-        const float LostDistance = 1000f;                                               // m from the car: the ball is brought back
+        const float LostDistance = 40000f;                                               // m from the car: the ball is brought back
         const float Tick = 1f / 120f;
 
         public bool Exists => _go != null && _go.activeSelf;

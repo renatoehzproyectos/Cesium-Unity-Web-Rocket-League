@@ -14,9 +14,16 @@ namespace RocketWorld
         /// <summary>Draw the arena walls / ramps / ceiling as a very faint glass tint (the real walls are see-through).</summary>
         public static bool ShowGlass = false;
 
-        const float HalfWidth = 81.92f;       // side walls: 4096 uu
-        const float Ceiling = 40.96f;         // 2048 uu
-        const float Big = 1000f;
+        /// <summary>
+        /// The whole arena (collisions and visuals) is built Scale times bigger than the original. The original pitch is 163.84 m between the side
+        /// walls; supersonic speed is 2200 uu/s = 44 m/s, so Scale = 80 gives 13 107 m = about 5 minutes side to side at supersonic speed
+        /// (the long axis, 16 384 m, takes about 6 minutes). Change this one number to resize the map.
+        /// </summary>
+        public const float Scale = 80f;
+
+        const float HalfWidth = 81.92f * Scale;       // side walls: 4096 uu
+        const float Ceiling = 40.96f * Scale;         // 2048 uu
+        const float Big = 40000f;
         /// <summary>
         /// The baked pitch colours are the original (unlit) display colours. They are shown mostly as emission so the pitch keeps the original
         /// brightness whatever the tone mapping does; a little real lighting (sun, shadows) is added on top through the albedo.
@@ -48,10 +55,10 @@ namespace RocketWorld
         void BuildPlanes()
         {
             // RocketSim adds the floor, the ceiling and the two side walls as infinite planes; the rest comes from the 16 meshes.
-            Box("Floor", new Vector3(0f, -1f, 0f), new Vector3(Big * 2f, 2f, Big * 2f));
-            Box("Ceiling", new Vector3(0f, Ceiling + 1f, 0f), new Vector3(Big * 2f, 2f, Big * 2f));
-            Box("SideWallA", new Vector3(0f, 50f, HalfWidth + 1f), new Vector3(Big * 2f, 120f, 2f));
-            Box("SideWallB", new Vector3(0f, 50f, -(HalfWidth + 1f)), new Vector3(Big * 2f, 120f, 2f));
+            Box("Floor", new Vector3(0f, -5f, 0f), new Vector3(Big * 2f, 10f, Big * 2f));
+            Box("Ceiling", new Vector3(0f, Ceiling + 5f, 0f), new Vector3(Big * 2f, 10f, Big * 2f));
+            Box("SideWallA", new Vector3(0f, Ceiling * 0.5f, HalfWidth + 5f), new Vector3(Big * 2f, Ceiling + 10f, 10f));
+            Box("SideWallB", new Vector3(0f, Ceiling * 0.5f, -(HalfWidth + 5f)), new Vector3(Big * 2f, Ceiling + 10f, 10f));
         }
 
         void Box(string name, Vector3 center, Vector3 size)
@@ -89,7 +96,7 @@ namespace RocketWorld
         {
             int vc = r.ReadInt32(), tc = r.ReadInt32();
             var v = new Vector3[vc];
-            for (int i = 0; i < vc; i++) v[i] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+            for (int i = 0; i < vc; i++) v[i] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle()) * Scale;
             Vector2[] uv = null;
             if (hasUv) { uv = new Vector2[vc]; for (int i = 0; i < vc; i++) uv[i] = new Vector2(r.ReadSingle(), r.ReadSingle()); }
             var t = new int[tc * 3];
@@ -164,7 +171,7 @@ namespace RocketWorld
             Texture2D dA, dN;
             MakeDetail(out dA, out dN);
             mat.SetTexture("_DetailAlbedoMap", dA);
-            mat.SetTextureScale("_DetailAlbedoMap", new Vector2(115f, 77f));   // the pitch UV spans 230 m x 153 m
+            mat.SetTextureScale("_DetailAlbedoMap", new Vector2(115f * Scale, 77f * Scale));   // keeps the 2 m grass grain: the pitch UV spans 230 m x 153 m before scaling
             mat.SetTexture("_DetailNormalMap", dN);
             mat.SetFloat("_DetailAlbedoMapScale", 1f); mat.SetFloat("_DetailNormalMapScale", 0.8f);
             return mat;
@@ -251,7 +258,7 @@ namespace RocketWorld
                     var cls = (Cls)r.ReadInt32();
                     int vc = r.ReadInt32(), tc = r.ReadInt32();
                     var v = new Vector3[vc]; var n = new Vector3[vc]; var uv = new Vector2[vc]; var t = new int[tc * 3];
-                    for (int i = 0; i < vc; i++) v[i] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                    for (int i = 0; i < vc; i++) v[i] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle()) * Scale;
                     for (int i = 0; i < vc; i++) n[i] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
                     for (int i = 0; i < vc; i++) uv[i] = new Vector2(r.ReadSingle(), r.ReadSingle());
                     for (int i = 0; i < t.Length; i++) t[i] = r.ReadInt32();
@@ -311,7 +318,7 @@ namespace RocketWorld
                     var s88 = new Vector4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), 0f);
                     int vc = r.ReadInt32(), tc = r.ReadInt32();
                     var v = new Vector3[vc]; var nr = new Vector3[vc]; var tg = new Vector4[vc]; var u0 = new Vector2[vc]; var u1 = new Vector2[vc]; var t = new int[tc * 3];
-                    for (int i = 0; i < vc; i++) v[i] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                    for (int i = 0; i < vc; i++) v[i] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle()) * Scale;
                     for (int i = 0; i < vc; i++) nr[i] = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
                     for (int i = 0; i < vc; i++) tg[i] = new Vector4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
                     for (int i = 0; i < vc; i++) u0[i] = new Vector2(r.ReadSingle(), r.ReadSingle());
@@ -340,6 +347,7 @@ namespace RocketWorld
                     m.SetVector("_CB57", new Vector4(0f, 0f, 0f, 1f));
                     m.SetVector("_CB58", new Vector4(3f, 0f, 0f, 0f));                            // ENVAmount of Frame_V2_MIC
                     m.SetVector("_CB86", Vector4.zero);
+                    m.SetFloat("_WorldScale", Scale);                                           // the shader works in original Unreal units
                     m.SetVector("_CB87", s87); m.SetVector("_CB88", s88);
 
                     var go = new GameObject(mesh.name);
@@ -439,7 +447,7 @@ namespace RocketWorld
         /// <summary>The flat parts the meshes do not contain: the two side walls and the ceiling (inward facing quads).</summary>
         void BuildGlassPlanes(Material glass)
         {
-            const float L = 102.4f;                                       // pitch half length (x)
+            const float L = 102.4f * Scale;                               // pitch half length (x)
             Quad("GlassSideA", new Vector3(-L, 0f, HalfWidth), new Vector3(L, 0f, HalfWidth), new Vector3(L, Ceiling, HalfWidth), new Vector3(-L, Ceiling, HalfWidth), glass);
             Quad("GlassSideB", new Vector3(L, 0f, -HalfWidth), new Vector3(-L, 0f, -HalfWidth), new Vector3(-L, Ceiling, -HalfWidth), new Vector3(L, Ceiling, -HalfWidth), glass);
             Quad("GlassCeiling", new Vector3(-L, Ceiling, -HalfWidth), new Vector3(L, Ceiling, -HalfWidth), new Vector3(L, Ceiling, HalfWidth), new Vector3(-L, Ceiling, HalfWidth), glass);
