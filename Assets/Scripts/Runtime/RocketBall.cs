@@ -15,6 +15,11 @@ namespace RocketWorld
     /// RocketSim never updates the ball's orientation; PhysX integrates it from the angular velocity, so the ball spins and rolls on all three
     /// axes (pitch / yaw / roll) with the same spin-up as RocketSim (alpha = 2.5 mu g / r) and the same 6 rad/s cap.
     /// The ball is summoned in front of the car at start; pressing the Ball button (default B) brings it back in front of the car.
+    ///
+    /// Hyper Heatseeker (enabled by default):
+    ///  - Minimum speed is set so the ball takes ~10 seconds to cross the field side-to-side (width = 2 * 81.92 * Arena.Scale metres).
+    ///  - Strong continuous homing toward the car, zero linear drag, much higher max speed.
+    ///  - Result: super chaotic but still playable freeplay heatseeker.
     /// </summary>
     [DefaultExecutionOrder(-40)]
     public class RocketBall : MonoBehaviour
@@ -22,11 +27,23 @@ namespace RocketWorld
         /// <summary>The car the ball is summoned in front of (and that keeps it from getting lost).</summary>
         public RocketCar car;
 
+        /// <summary>When true, the ball runs in Hyper Heatseeker mode (high min speed + aggressive homing on the car).</summary>
+        public bool hyperHeatseeker = true;
+
         public const float VisualRadius = RLBall.RadiusUu * RL.UuToBt;                  // 1.825 m
         public const float ColliderRadius = RLBall.CollisionRadiusUu * RL.UuToBt;       // 1.863 m (rest height 93.15 uu)
         const float SummonDistance = 8f;                                                // m in front of the car
         const float LostDistance = 40000f;                                               // m from the car: the ball is brought back
         const float Tick = 1f / 120f;
+
+        // ------------------------------------------------------------------------------------------------ Hyper Heatseeker constants
+        // Field width (side wall to side wall) = 2 * 81.92 * Arena.Scale metres.
+        // We want min speed such that crossing that distance takes 10 seconds.
+        // 2 * 81.92 * 80 / 10 = 1310.72 m/s → * 50 uu/m = 65536 uu/s.
+        public const float HyperMinSpeedUu = 65536f;
+        public const float HyperMaxSpeedUu = 220000f;                                   // ~4.4 km/s peak
+        public const float HyperHomingTurnRate = 2.8f;                                  // rad/s maximum turn toward target
+        public const float HyperHomingAccelUu = 18000f;                                 // extra accel while turning (uu/s^2)
 
         public bool Exists => _go != null && _go.activeSelf;
         public Vector3 Position => _rb != null ? _rb.position : Vector3.zero;
@@ -53,7 +70,7 @@ namespace RocketWorld
 
         // ------------------------------------------------------------------------------------------------ public API
 
-        /// <summary>Put the ball (back) in front of the car, at rest on the ground.</summary>
+        /// <summary>Put the ball (back) in front of the car, at rest on the ground (or with a hard initial kick in Hyper mode).</summary>
         public void Summon()
         {
             if (car == null || car.CurrentPhase != RocketCar.Phase.Running) return;
@@ -76,14 +93,28 @@ namespace RocketWorld
             _rb.isKinematic = false;
             _go.transform.SetPositionAndRotation(p, Quaternion.identity);
             _rb.position = p; _rb.rotation = Quaternion.identity;
-            _rb.linearVelocity = Vector3.zero; _rb.angularVelocity = Vector3.zero;
+
+            if (hyperHeatseeker)
+            {
+                // Launch it hard toward the car so the chaos starts immediately.
+                var toCar = (t.position - p).normalized;
+                if (toCar.sqrMagnitude < 1e-4f) toCar = -fwd;
+                float launch = HyperMinSpeedUu * RL.UuToBt * 1.15f;
+                _rb.linearVelocity = toCar * launch;
+                _rb.angularVelocity = Random.onUnitSphere * 4f;
+            }
+            else
+            {
+                _rb.linearVelocity = Vector3.zero; _rb.angularVelocity = Vector3.zero;
+            }
+
             Physics.SyncTransforms();
             _prevPos = _currPos = p; _prevRot = _currRot = Quaternion.identity;
             car.ballExtraTick = _tick - 10;
             _hitCooldown = 0f;
             ApplyVisual(1f);
             // one soft puff so it is obvious where it appeared
-            if (_sparks != null) _sparks.Spawn(p, 0.35f);
+            if (_sparks != null) _sparks.Spawn(p, hyperHeatseeker ? 0.7f : 0.35f);
         }
 
         public void Despawn()
@@ -105,13 +136,23 @@ namespace RocketWorld
             _rb.mass = RLBall.MassBt;
             _rb.automaticCenterOfMass = false; _rb.centerOfMass = Vector3.zero;
             _rb.automaticInertiaTensor = false; _rb.inertiaTensor = new Vector3(inertia, inertia, inertia); _rb.inertiaTensorRotation = Quaternion.identity;
-            _rb.linearDamping = -Mathf.Log(1f - RLBall.Drag);                                      // Bullet: v *= (1 - 0.03)^dt
+
+            if (hyperHeatseeker)
+            {
+                _rb.linearDamping = 0f;                                                           // no drag: keeps the hyper speeds
+                _rb.maxLinearVelocity = HyperMaxSpeedUu * RL.UuToBt;
+            }
+            else
+            {
+                _rb.linearDamping = -Mathf.Log(1f - RLBall.Drag);                                  // Bullet: v *= (1 - 0.03)^dt
+                _rb.maxLinearVelocity = RLBall.MaxSpeedUu * RL.UuToBt;                             // 120 m/s
+            }
+
             _rb.angularDamping = 0f;                                                               // measured: the spin never decays in the air
-            _rb.maxLinearVelocity = RLBall.MaxSpeedUu * RL.UuToBt;                                 // 120 m/s
             _rb.maxAngularVelocity = RLBall.MaxAngSpeed;                                           // 6 rad/s: friction can spin it up to this and no further
             _rb.maxDepenetrationVelocity = 10f;
             _rb.interpolation = RigidbodyInterpolation.None;                                       // visual is interpolated by hand, like the car
-            _rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;                 // 120 m/s is 1 m per tick
+            _rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;                 // high speed needs CCD
             _rb.sleepThreshold = 0f;
             _rb.solverIterations = 10; _rb.solverVelocityIterations = 1;
             _rb.useGravity = true;
@@ -148,14 +189,17 @@ namespace RocketWorld
             if (_subscribed) { Physics.ContactModifyEvent -= OnContactModify; Physics.ContactModifyEventCCD -= OnContactModify; }
         }
 
-        static readonly Color GlowColor = new Color(0.35f, 1f, 0.95f);
+        static readonly Color GlowColorNormal = new Color(0.35f, 1f, 0.95f);
+        static readonly Color GlowColorHyper  = new Color(1.0f, 0.25f, 0.05f);   // fiery orange-red
 
-        /// <summary>The ball's little light (the red-channel dots of the original texture): steady glow plus a flash once a second (HDR, so it blooms).</summary>
+        /// <summary>The ball's little light: steady glow plus a flash once a second (HDR, so it blooms). Hyper mode uses a hot red/orange.</summary>
         void UpdateGlow()
         {
             if (_mat == null) return;
             float pulse = Mathf.Clamp01((Time.time % 1f - 0.875f) * 8f);
-            _mat.SetColor("_EmissionColor", GlowColor * (1.6f + 4f * pulse));
+            var baseCol = hyperHeatseeker ? GlowColorHyper : GlowColorNormal;
+            float intensity = hyperHeatseeker ? (2.4f + 6f * pulse) : (1.6f + 4f * pulse);
+            _mat.SetColor("_EmissionColor", baseCol * intensity);
         }
 
         void BuildVisual()
@@ -238,7 +282,7 @@ namespace RocketWorld
 
         // ------------------------------------------------------------------------------------------------ physics ticks (called by CarSimLoop)
 
-        /// <summary>Once per tick, before the cars: bookkeeping.</summary>
+        /// <summary>Once per tick, before the cars: bookkeeping + Hyper Heatseeker velocity enforcement / homing.</summary>
         public void BeginTick()
         {
             if (!Exists) return;
@@ -246,6 +290,53 @@ namespace RocketWorld
             _hitCooldown = Mathf.Max(0f, _hitCooldown - Tick);
             _velBefore = _rb.linearVelocity;
             _hitFlag = false;
+
+            if (hyperHeatseeker)
+                ApplyHyperHeatseeker();
+        }
+
+        /// <summary>
+        /// Enforce minimum speed and steer aggressively toward the car.
+        /// Called every physics tick while Hyper Heatseeker is active.
+        /// </summary>
+        void ApplyHyperHeatseeker()
+        {
+            float minSpeed = HyperMinSpeedUu * RL.UuToBt;
+            var v = _rb.linearVelocity;
+            float speed = v.magnitude;
+
+            // Target = car position (a little above ground so it doesn't dig into the floor as often)
+            Vector3 target = car != null ? car.transform.position + Vector3.up * 1.2f : _rb.position + Vector3.forward * 50f;
+            Vector3 toTarget = target - _rb.position;
+            float dist = toTarget.magnitude;
+            Vector3 desiredDir = dist > 0.5f ? toTarget / dist : (speed > 1e-3f ? v.normalized : Vector3.forward);
+
+            if (speed < 1e-3f)
+            {
+                // Completely stopped: kick it hard toward the target
+                _rb.linearVelocity = desiredDir * minSpeed;
+                return;
+            }
+
+            Vector3 currentDir = v / speed;
+
+            // Turn rate (rad/s) – stronger when close so it can still catch you, a bit softer far away for readability
+            float turnScale = Mathf.Lerp(1.35f, 0.75f, Mathf.Clamp01(dist / 400f));
+            float maxRadians = HyperHomingTurnRate * turnScale * Tick;
+            Vector3 newDir = Vector3.RotateTowards(currentDir, desiredDir, maxRadians, 0f);
+
+            // Keep at least min speed; allow natural speed increases from hits / gravity / walls
+            float newSpeed = Mathf.Max(speed, minSpeed);
+
+            // Small continuous acceleration while not perfectly aligned (adds chaos without making it unhittable)
+            float align = Vector3.Dot(currentDir, desiredDir);
+            if (align < 0.98f)
+            {
+                float accel = HyperHomingAccelUu * RL.UuToBt * Tick;
+                newSpeed = Mathf.Min(newSpeed + accel, HyperMaxSpeedUu * RL.UuToBt);
+            }
+
+            _rb.linearVelocity = newDir * newSpeed;
         }
 
         /// <summary>Before Physics.Simulate, once per car: RocketSim's extra hit impulse, if that car will touch the ball during this tick.</summary>
@@ -293,12 +384,13 @@ namespace RocketWorld
             if ((_touchedCar || _hitFlag) && _hitCooldown <= 0f)
             {
                 float dBall = (_rb.linearVelocity - _velBefore).magnitude * RL.BtToUu;      // uu/s change of the ball's velocity in this tick
-                if (dBall > 260f)
+                float threshold = hyperHeatseeker ? 800f : 260f;
+                if (dBall > threshold)
                 {
-                    float intensity = Mathf.Min(1f, 0.12f + dBall / 3200f);                 // soft touch ~ 0.2, hard shot ~ 1
+                    float intensity = Mathf.Min(1f, 0.18f + dBall / (hyperHeatseeker ? 12000f : 3200f));
                     var at = _touchedCar ? _contactPoint : _predictedContact;
                     if (_sparks != null) _sparks.Spawn(at, intensity);
-                    _hitCooldown = 0.3f;
+                    _hitCooldown = hyperHeatseeker ? 0.12f : 0.3f;
                 }
             }
             _touchedCar = false; _touchCar = null; _hitCar = null;
